@@ -17,7 +17,7 @@ Build the APKs with the GitHub Actions workflow (artifact `nexus-remote-apks`: d
 ## Features
 
 - Device types: TV, air conditioner, satellite receiver, Android TV box, projector, audio system, DVD player, fan and other devices. Every type has brands.
-- Code database: about 1,600 code families from over 600 brand entries, bundled offline (see "Code database").
+- Code database: about 1,600 code families from roughly 1,000 brand entries (brands counted per category), bundled offline (see "Code database").
 - Setup wizard: category -> brand (search, or "I don't know the brand" scan) -> model -> real test transmission -> "did it respond?" -> save. "No" automatically tries the next compatible code family.
 - Full remote layouts per device type. Keys that a profile has no code for are shown dimmed; codes with no standard slot appear under "More buttons" with their original names.
 - Custom remotes: create or edit a remote from codes you already know (hex for NEC / NEC extended / NEC42 / Samsung / Sony SIRC / RC5 / RC5X / RC6 / Kaseikyo / RCA / Pioneer, or raw timings). Each row has a Test button that sends through the real emitter; rows can be reordered and deleted.
