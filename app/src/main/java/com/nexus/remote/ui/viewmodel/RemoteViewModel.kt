@@ -78,6 +78,32 @@ class RemoteViewModel(
         viewModelScope.launch { container.remotes.markUsed(remoteId) }
     }
 
+    private val _families = MutableStateFlow<List<IrProfile>>(emptyList())
+
+    /** Other code families for this device type: the same brand first, then every other family by popularity. */
+    val families: StateFlow<List<IrProfile>> = _families.asStateFlow()
+
+    fun loadFamilies() {
+        val current = _ui.value.profile ?: return
+        if (current.source != com.nexus.remote.domain.ProfileSource.BUNDLED) return
+        viewModelScope.launch {
+            val all = container.profiles.bundled(current.category).filter { it.isSupported }
+            val sorted = all.sortedWith(
+                compareByDescending<IrProfile> { it.brand.equals(current.brand, true) }.thenByDescending { it.popularity }
+            )
+            _families.value = sorted
+        }
+    }
+
+    /** Points this remote at another code family so the user can try its keys right away. */
+    fun switchProfile(profile: IrProfile) {
+        viewModelScope.launch {
+            container.remotes.setProfile(remoteId, profile.id)
+            _ui.update { it.copy(profile = profile, profileMissing = false) }
+            say("Now using ${profile.brand} ${profile.name.removePrefix(profile.brand).trim()}. Try the keys.")
+        }
+    }
+
     fun refreshHardware() {
         _ui.update { it.copy(hardware = container.irController.refreshHardware()) }
     }

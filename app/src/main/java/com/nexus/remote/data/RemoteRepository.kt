@@ -13,6 +13,7 @@ class RemoteRepository(private val dao: RemoteDao) {
     suspend fun add(remote: RemoteEntity): Long = dao.insert(remote)
     suspend fun delete(id: Long) = dao.delete(id)
     suspend fun rename(id: Long, name: String) = dao.rename(id, name.trim().ifEmpty { "Remote" })
+    suspend fun setProfile(id: Long, profileId: String) = dao.setProfile(id, profileId)
     suspend fun setFavorite(id: Long, favorite: Boolean) = dao.setFavorite(id, favorite)
     suspend fun markUsed(id: Long) = dao.touch(id, System.currentTimeMillis())
     suspend fun saveAcState(id: Long, serialized: String) = dao.saveAcState(id, serialized)

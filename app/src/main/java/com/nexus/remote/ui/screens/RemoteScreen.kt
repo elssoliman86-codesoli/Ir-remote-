@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -72,6 +74,7 @@ fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Un
     var showRename by remember { mutableStateOf(false) }
     var showLook by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showFamilies by remember { mutableStateOf(false) }
     var transmitting by remember { mutableStateOf(false) }
 
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -109,6 +112,9 @@ fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Un
                             "Favorite",
                             tint = if (remote.favorite) NexusColors.Warn else NexusColors.TextSecondary
                         )
+                    }
+                    if (profile != null && profile.source == ProfileSource.BUNDLED) {
+                        IconButton(onClick = { vm.loadFamilies(); showFamilies = true }) { Icon(Icons.Filled.SwapHoriz, "Try another code family") }
                     }
                     if (profile?.source == ProfileSource.CUSTOM) {
                         IconButton(onClick = { onEditCustom(profile.id) }) { Icon(Icons.Filled.Build, "Edit buttons") }
@@ -188,6 +194,50 @@ fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Un
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
+    }
+
+    if (showFamilies && profile != null) {
+        val families by vm.families.collectAsState()
+        AlertDialog(
+            onDismissRequest = { showFamilies = false },
+            title = { Text("Try another code family") },
+            text = {
+                Column {
+                    Text(
+                        "If some keys (for example the arrows) do nothing, the code family may not match your device exactly. " +
+                            "Pick another one, close this and test the keys. The same brand is listed first.",
+                        color = NexusColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.height(340.dp)) {
+                        items(families, key = { it.id }) { f ->
+                            val current = f.id == profile.id
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !current) { vm.switchProfile(f); showFamilies = false }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    f.brand + if (current) "  (current)" else "",
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (current) NexusColors.Accent else Color.White
+                                )
+                                Text(
+                                    f.models.take(3).joinToString(", ").ifBlank { f.name } + " \u2022 " + f.confidence.label +
+                                        " \u2022 ${f.commands.size + f.extras.size} buttons",
+                                    color = NexusColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showFamilies = false }) { Text("Close") } }
+        )
     }
 
     if (showRename && remote != null) {

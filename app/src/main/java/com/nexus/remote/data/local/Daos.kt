@@ -37,6 +37,9 @@ interface RemoteDao {
     @Query("UPDATE remotes SET acState = :state WHERE id = :id")
     suspend fun saveAcState(id: Long, state: String)
 
+    @Query("UPDATE remotes SET profileId = :profileId WHERE id = :id")
+    suspend fun setProfile(id: Long, profileId: String)
+
     @Query("UPDATE remotes SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
