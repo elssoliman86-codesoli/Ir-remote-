@@ -24,7 +24,7 @@ android {
     // Release signing: set NEXUS_KEYSTORE / NEXUS_KEYSTORE_PASSWORD / NEXUS_KEY_ALIAS / NEXUS_KEY_PASSWORD
     // as environment variables to produce a properly signed release APK.
     // Without them the release build falls back to the debug keystore so it can still be installed.
-    val releaseKeystore = System.getenv("NEXUS_KEYSTORE")
+    val releaseKeystore = System.getenv("NEXUS_KEYSTORE")?.takeIf { it.isNotBlank() }
     signingConfigs {
         if (releaseKeystore != null) {
             create("release") {
