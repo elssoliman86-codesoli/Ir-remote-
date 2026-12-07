@@ -79,18 +79,25 @@ class RemoteViewModel(
     }
 
     fun refreshHardware() {
-        _ui.update { it.copy(hardware = container.irController.hardwareStatus()) }
+        _ui.update { it.copy(hardware = container.irController.refreshHardware()) }
     }
 
     // ------------------------------------------------------------------ standard remotes
 
     fun press(button: ButtonId, isRepeat: Boolean) {
         val profile = _ui.value.profile ?: return
-        val spec = profile.commands[button]
+        val spec = profile.commands[button] ?: if (button == ButtonId.POWER) {
+            profile.commands[ButtonId.POWER_ON] ?: profile.commands[ButtonId.POWER_OFF]
+        } else null
         if (spec == null) {
             unavailable(button)
             return
         }
+        viewModelScope.launch { handle(container.irController.send(spec, isRepeat)) }
+    }
+
+    fun pressExtra(label: String, isRepeat: Boolean) {
+        val spec = _ui.value.profile?.extras?.get(label) ?: return
         viewModelScope.launch { handle(container.irController.send(spec, isRepeat)) }
     }
 
@@ -106,8 +113,15 @@ class RemoteViewModel(
         val profile = _ui.value.profile ?: return
         val previous = _ui.value.acState
         var next = change(previous)
-        profile.acEncoder?.capabilities?.let { caps ->
-            next = next.copy(tempC = next.tempC.coerceIn(caps.minTemp, caps.maxTemp))
+        val encoder = profile.acEncoder
+        if (encoder != null) {
+            val caps = encoder.capabilities
+            next = next.copy(tempC = caps.clamp(next.mode, next.tempC))
+            val problem = encoder.unsupportedReason(next)
+            if (problem != null) {
+                say(problem)
+                return
+            }
         }
         if (next == previous) return
 

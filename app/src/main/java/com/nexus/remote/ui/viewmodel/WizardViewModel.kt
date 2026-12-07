@@ -11,15 +11,18 @@ import com.nexus.remote.domain.DeviceCategory
 import com.nexus.remote.domain.IrProfile
 import com.nexus.remote.ir.hardware.IrHardwareStatus
 import com.nexus.remote.ir.hardware.IrSendResult
-import com.nexus.remote.ir.hardware.describe
 import com.nexus.remote.ir.protocol.AcState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class WizardStep { CATEGORY, BRAND, MODEL, TEST, CONFIRM, SAVE }
+enum class WizardStep { CATEGORY, BRAND, MODEL, TEST, SAVE }
+
+/** A manufacturer in the chosen category and how many code families it has. */
+data class BrandEntry(val name: String, val profiles: Int)
 
 data class WizardUiState(
     val step: WizardStep = WizardStep.CATEGORY,
@@ -27,10 +30,15 @@ data class WizardUiState(
     val brand: String? = null,
     val model: String? = null,
     val brandQuery: String = "",
-    val allProfiles: List<IrProfile> = emptyList(),
-    /** Compatible profiles for the chosen category and brand, best first. */
+    val loading: Boolean = false,
+    val profiles: List<IrProfile> = emptyList(),
+    val brandEntries: List<BrandEntry> = emptyList(),
+    /** Compatible profiles to test, best first. */
     val candidates: List<IrProfile> = emptyList(),
     val candidateIndex: Int = 0,
+    /** True when the user does not know the brand and every code family is tried one by one. */
+    val scanMode: Boolean = false,
+    val exhausted: Boolean = false,
     val hardware: IrHardwareStatus? = null,
     val lastResult: IrSendResult? = null,
     val testSent: Boolean = false,
@@ -40,66 +48,101 @@ data class WizardUiState(
     val importing: Boolean = false
 ) {
     val current: IrProfile? get() = candidates.getOrNull(candidateIndex)
-    val brands: List<String>
-        get() = allProfiles.asSequence()
-            .filter { it.category == category }
-            .map { it.brand }
-            .distinct()
-            .filter { it.contains(brandQuery.trim(), ignoreCase = true) }
-            .sortedWith(compareBy({ it.startsWith("Generic") }, { it.lowercase() }))
-            .toList()
     val hasMoreCandidates: Boolean get() = candidateIndex < candidates.lastIndex
+
+    /** Models known for the chosen brand. */
+    val models: List<String>
+        get() = profiles.asSequence()
+            .filter { it.brand.equals(brand, ignoreCase = true) }
+            .flatMap { it.models.asSequence() }
+            .distinct()
+            .sorted()
+            .toList()
 }
 
 class WizardViewModel(private val container: AppContainer) : ViewModel() {
     private val _ui = MutableStateFlow(WizardUiState(hardware = container.irController.hardwareStatus()))
     val ui: StateFlow<WizardUiState> = _ui.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            container.profiles.observeAll().collect { list -> _ui.update { it.copy(allProfiles = list) } }
-        }
-    }
+    private var loadJob: Job? = null
 
     fun chooseCategory(category: DeviceCategory) {
-        _ui.update { it.copy(category = category, step = WizardStep.BRAND, brand = null, model = null, brandQuery = "") }
+        _ui.update {
+            it.copy(
+                category = category, step = WizardStep.BRAND, brand = null, model = null, brandQuery = "",
+                loading = true, profiles = emptyList(), brandEntries = emptyList(), candidates = emptyList(),
+                scanMode = false, exhausted = false, importMessage = null
+            )
+        }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            container.profiles.observeCategory(category).collect { list ->
+                val entries = list.groupingBy { it.brand }.eachCount()
+                    .map { BrandEntry(it.key, it.value) }
+                    .sortedWith(compareBy({ it.name.startsWith("Generic") }, { it.name.lowercase() }))
+                _ui.update { it.copy(profiles = list, brandEntries = entries, loading = false) }
+            }
+        }
     }
 
     fun setBrandQuery(q: String) = _ui.update { it.copy(brandQuery = q) }
 
+    /** Every code family of the category, one per distinct power code, most widespread first. */
+    private fun scanList(profiles: List<IrProfile>, skip: Set<String> = emptySet()): List<IrProfile> =
+        profiles.asSequence()
+            .filter { it.isSupported && it.signature !in skip }
+            .distinctBy { it.signature }
+            .sortedByDescending { it.popularity }
+            .toList()
+
     fun chooseBrand(brand: String) {
         _ui.update { state ->
-            // Same-brand profiles first, then (for categories where it makes sense) generic ones as fallbacks.
-            val sameBrand = state.allProfiles.filter { it.category == state.category && it.brand.equals(brand, true) }
-            val generic = state.allProfiles.filter {
-                it.category == state.category && it.brand.startsWith("Generic") && !it.brand.equals(brand, true)
-            }
-            val ordered = (sameBrand.sortedByDescending { it.confidence.ordinal * -1 } + generic)
-                .distinctBy { it.id }
-                .sortedBy { if (it.isSupported) 0 else 1 }
-            state.copy(brand = brand, candidates = ordered, candidateIndex = 0, step = WizardStep.MODEL, model = null)
+            val own = state.profiles.filter { it.brand.equals(brand, true) && it.isSupported }
+                .sortedByDescending { it.popularity }
+            // After the manufacturer's own codes, keep going with every other family so a rebadged device still works.
+            val rest = scanList(state.profiles, own.map { it.signature }.toSet())
+            state.copy(
+                brand = brand, candidates = own + rest, candidateIndex = 0, scanMode = false,
+                exhausted = false, step = WizardStep.MODEL, model = null
+            )
         }
     }
 
-    fun chooseModel(model: String?) {
-        _ui.update { it.copy(model = model, step = WizardStep.TEST, testSent = false, lastResult = null) }
+    /** "I don't know the brand": test every code family, most common first. */
+    fun startScan() {
+        _ui.update { state ->
+            state.copy(
+                brand = null, model = null, candidates = scanList(state.profiles), candidateIndex = 0, scanMode = true,
+                exhausted = false, step = WizardStep.TEST, testSent = false, lastResult = null
+            )
+        }
+        sendTest()
     }
 
-    fun refreshHardware() = _ui.update { it.copy(hardware = container.irController.hardwareStatus()) }
+    fun chooseModel(model: String?) {
+        _ui.update { state ->
+            val brand = state.brand
+            val ordered = if (model == null || brand == null) state.candidates else
+                state.candidates.sortedBy { if (it.brand.equals(brand, true) && model in it.models) 0 else 1 }
+            state.copy(model = model, candidates = ordered, candidateIndex = 0, step = WizardStep.TEST, testSent = false, lastResult = null)
+        }
+    }
 
-    /** Sends the profile's power key (or the AC power-on frame) for a real test transmission. */
+    fun refreshHardware() = _ui.update { it.copy(hardware = container.irController.refreshHardware()) }
+
+    /** Sends the profile's power code (or the AC power-on state) for a real test transmission. */
     fun sendTest() {
-        val state = _ui.value
-        val profile = state.current ?: return
+        val profile = _ui.value.current ?: return
         viewModelScope.launch {
-            val result: IrSendResult = if (profile.isAc) {
-                container.irController.sendAc(profile, AcState(power = false), AcState(power = true, tempC = 24))
-            } else {
-                val spec = profile.commands[ButtonId.POWER]
-                    ?: profile.commands[ButtonId.MUTE]
-                    ?: profile.commands.values.firstOrNull()
-                if (spec == null) IrSendResult.UnsupportedProtocol("This profile has no commands to test.")
-                else container.irController.send(spec)
+            val encoder = profile.acEncoder
+            val result: IrSendResult = when {
+                profile.isAc && encoder != null ->
+                    container.irController.sendAc(profile, AcState(power = false), encoder.testState())
+                else -> {
+                    val spec = profile.testSpec
+                    if (spec == null) IrSendResult.UnsupportedProtocol("This profile has no commands to test.")
+                    else container.irController.send(spec)
+                }
             }
             _ui.update { it.copy(lastResult = result, testSent = result.isSuccess) }
         }
@@ -108,28 +151,28 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
     /** Test remote keys: transmits the pressed button's real code from the profile under test. */
     fun sendButton(button: ButtonId) {
         val profile = _ui.value.current ?: return
-        val spec = profile.commands[button] ?: return
+        val spec = profile.commands[button] ?: profile.commands[ButtonId.POWER_ON].takeIf { button == ButtonId.POWER } ?: return
         viewModelScope.launch {
             val result = container.irController.send(spec)
             _ui.update { it.copy(lastResult = result, testSent = it.testSent || result.isSuccess) }
         }
     }
 
-    fun goToConfirm() =_ui.update { it.copy(step = WizardStep.CONFIRM) }
-
-    fun backToTest() = _ui.update { it.copy(step = WizardStep.TEST) }
-
-    /** The device did not react: move on to the next compatible profile and test again. */
-    fun tryNextProfile(): Boolean {
+    /** The device did not react: move on to the next compatible profile and test it right away. */
+    fun didNotRespond() {
         val state = _ui.value
-        if (!state.hasMoreCandidates) return false
-        _ui.update { it.copy(candidateIndex = it.candidateIndex + 1, step = WizardStep.TEST, testSent = false, lastResult = null) }
-        return true
+        if (!state.hasMoreCandidates) {
+            _ui.update { it.copy(exhausted = true) }
+            return
+        }
+        _ui.update { it.copy(candidateIndex = it.candidateIndex + 1, testSent = false, lastResult = null) }
+        sendTest()
     }
 
     fun deviceResponded() {
         val s = _ui.value
-        val name = listOfNotNull(s.brand, s.category?.label).joinToString(" ")
+        val profile = s.current ?: return
+        val name = listOfNotNull(profile.brand, s.category?.label).joinToString(" ")
         _ui.update { it.copy(step = WizardStep.SAVE, saveName = name) }
     }
 
@@ -143,10 +186,10 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
                 RemoteEntity(
                     name = s.saveName.trim().ifEmpty { profile.name },
                     category = profile.category.dbId,
-                    brand = s.brand ?: profile.brand,
+                    brand = profile.brand,
                     model = s.model.orEmpty(),
                     profileId = profile.id,
-                    acState = if (profile.isAc) AcState(power = true).serialize() else null
+                    acState = if (profile.isAc) (profile.acEncoder?.testState() ?: AcState(power = true)).serialize() else null
                 )
             )
             _ui.update { it.copy(savedId = id) }
@@ -159,41 +202,38 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
             WizardStep.CATEGORY -> return false
             WizardStep.BRAND -> WizardStep.CATEGORY
             WizardStep.MODEL -> WizardStep.BRAND
-            WizardStep.TEST -> WizardStep.MODEL
-            WizardStep.CONFIRM -> WizardStep.TEST
-            WizardStep.SAVE -> WizardStep.CONFIRM
+            WizardStep.TEST -> if (s.scanMode) WizardStep.BRAND else WizardStep.MODEL
+            WizardStep.SAVE -> WizardStep.TEST
         }
-        _ui.update { it.copy(step = previous) }
+        _ui.update { it.copy(step = previous, exhausted = false, scanMode = if (previous == WizardStep.BRAND) false else it.scanMode) }
         return true
     }
 
     /** Imports a Flipper-IRDB .ir file for the chosen category and brand, then selects it for testing. */
-    fun importFile(text: String, brandHint: String) {
+    fun importFile(text: String) {
         val category = _ui.value.category ?: return
         _ui.update { it.copy(importing = true, importMessage = null) }
         viewModelScope.launch {
-            val brand = brandHint.ifBlank { _ui.value.brandQuery }
+            val brand = _ui.value.brandQuery
             when (val outcome = container.profiles.importFlipperFile(text, category, brand, "")) {
                 is ImportOutcome.Failure -> _ui.update { it.copy(importing = false, importMessage = outcome.message) }
-                is ImportOutcome.Success -> {
-                    _ui.update { state ->
-                        state.copy(
-                            importing = false,
-                            importMessage = "Imported ${outcome.imported} buttons" +
-                                (if (outcome.skippedUnknownButtons > 0) " (${outcome.skippedUnknownButtons} unrecognised buttons skipped)" else "") +
-                                (if (outcome.unsupportedProtocols.isNotEmpty()) ". Unsupported protocols skipped: ${outcome.unsupportedProtocols.joinToString()}" else "") + ".",
-                            brand = outcome.profile.brand,
-                            candidates = listOf(outcome.profile),
-                            candidateIndex = 0,
-                            step = WizardStep.MODEL
-                        )
-                    }
+                is ImportOutcome.Success -> _ui.update { state ->
+                    state.copy(
+                        importing = false,
+                        importMessage = "Imported ${outcome.imported} buttons" +
+                            (if (outcome.unsupportedProtocols.isNotEmpty()) ". Skipped unsupported protocols: ${outcome.unsupportedProtocols.joinToString()}" else "") + ".",
+                        brand = outcome.profile.brand,
+                        candidates = listOf(outcome.profile),
+                        candidateIndex = 0,
+                        scanMode = false,
+                        step = WizardStep.TEST,
+                        testSent = false,
+                        lastResult = null
+                    )
                 }
             }
         }
     }
-
-    fun describeResult(): String? = _ui.value.lastResult?.describe()
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

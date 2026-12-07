@@ -11,7 +11,20 @@ class ConsumerIrTransmitter(context: Context) : IrTransmitter {
     private val manager: ConsumerIrManager? =
         context.applicationContext.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
 
-    override fun status(): IrHardwareStatus {
+    @Volatile
+    private var cached: IrHardwareStatus? = null
+
+    /**
+     * Hardware status. Querying the driver costs binder calls, so the answer is cached and only refreshed
+     * on request: every key press used to pay for two extra IPC round trips.
+     */
+    override fun status(): IrHardwareStatus = cached ?: query().also { cached = it }
+
+    override fun refresh() {
+        cached = query()
+    }
+
+    private fun query(): IrHardwareStatus {
         val m = manager ?: return IrHardwareStatus(
             hasEmitter = false,
             carrierRanges = emptyList(),

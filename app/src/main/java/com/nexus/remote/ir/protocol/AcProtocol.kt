@@ -45,8 +45,26 @@ data class AcCapabilities(
     val fans: Set<AcFan>,
     val swing: Boolean,
     val turbo: Boolean,
-    val sleep: Boolean
-)
+    val sleep: Boolean,
+    /** When not null, only these temperatures exist for each mode (table-based remotes). */
+    val temps: Map<AcMode, List<Int>>? = null
+) {
+    /** Next valid temperature when stepping by [dir] (+1 / -1) in [mode]. */
+    fun step(mode: AcMode, current: Int, dir: Int): Int {
+        val list = temps?.get(mode)
+        if (list.isNullOrEmpty()) return (current + dir).coerceIn(minTemp, maxTemp)
+        return if (dir > 0) list.firstOrNull { it > current } ?: list.last() else list.lastOrNull { it < current } ?: list.first()
+    }
+
+    /** Closest valid temperature to [temp] in [mode]. */
+    fun clamp(mode: AcMode, temp: Int): Int {
+        val list = temps?.get(mode)
+        if (list.isNullOrEmpty()) return temp.coerceIn(minTemp, maxTemp)
+        return list.minByOrNull { kotlin.math.abs(it - temp) } ?: temp
+    }
+
+    fun canStep(mode: AcMode, current: Int, dir: Int) = step(mode, current, dir) != current
+}
 
 interface AcProtocolEncoder {
     val id: String
@@ -58,31 +76,19 @@ interface AcProtocolEncoder {
      * Most protocols send the full state; some features (swing, turbo, sleep) are separate toggle commands.
      */
     fun encodeTransition(previous: AcState, next: AcState): List<IrSignal>
+
+    /** Non-null when this remote has no code for [next] (the UI then refuses the change instead of faking it). */
+    fun unsupportedReason(next: AcState): String? = null
+
+    /** The state sent by the wizard's test: power on, cool, close to 24 C. */
+    fun testState(): AcState = AcState(power = true, mode = AcMode.COOL, tempC = capabilities.clamp(AcMode.COOL, 24))
 }
 
 object AcProtocols {
     private val encoders: Map<String, AcProtocolEncoder> = listOf<AcProtocolEncoder>(CoolixEncoder).associateBy { it.id }
 
+    /** Algorithmic (full-state) encoders, by protocol id. */
     fun get(id: String): AcProtocolEncoder? = encoders[id.trim().uppercase()]
-
-    /**
-     * AC families that exist in the wild and appear in the database as candidates, but for which this build
-     * has no encoder. They are reported as incompatible rather than shown with fake working buttons.
-     */
-    val knownUnsupported: Map<String, String> = mapOf(
-        "DAIKIN" to "Daikin",
-        "MITSUBISHI_AC" to "Mitsubishi Electric",
-        "SAMSUNG_AC" to "Samsung AC",
-        "LG_AC" to "LG AC",
-        "PANASONIC_AC" to "Panasonic AC",
-        "GREE" to "Gree",
-        "SHARP_AC" to "Sharp AC",
-        "HITACHI_AC" to "Hitachi AC",
-        "FUJITSU_AC" to "Fujitsu AC",
-        "TOSHIBA_AC" to "Toshiba AC"
-    )
-
-    fun isKnownUnsupported(id: String) = knownUnsupported.containsKey(id.trim().uppercase())
 }
 
 /**
@@ -183,6 +189,95 @@ object CoolixEncoder : AcProtocolEncoder {
     private fun sendByte(p: PatternBuilder, b: Int) {
         for (i in 7 downTo 0) {
             p.mark(552).space(if ((b shr i) and 1 == 1) 1656 else 552)
+        }
+    }
+}
+
+/**
+ * Air conditioners captured as one fixed full-state command per mode and temperature ("Cool_23", "Heat_30"...).
+ * Every press sends exactly the captured state, which is how those remotes behave. Combinations that were not
+ * captured are refused with an explanation. Swing / turbo / sleep are separate captured toggle commands.
+ */
+class TableAcEncoder private constructor(
+    private val table: Map<Pair<AcMode, Int>, IrCommandSpec>,
+    private val off: IrCommandSpec?,
+    private val toggles: Map<String, IrCommandSpec>
+) : AcProtocolEncoder {
+    override val id = "TABLE"
+    override val displayName = "Captured states"
+
+    override val capabilities: AcCapabilities = run {
+        val byMode = table.keys.groupBy({ it.first }, { it.second }).mapValues { it.value.sorted() }
+        val all = table.keys.map { it.second }
+        AcCapabilities(
+            minTemp = all.minOrNull() ?: 16,
+            maxTemp = all.maxOrNull() ?: 30,
+            modes = byMode.keys,
+            fans = emptySet(),
+            swing = toggles.containsKey("swing"),
+            turbo = toggles.containsKey("turbo"),
+            sleep = toggles.containsKey("sleep"),
+            temps = byMode
+        )
+    }
+
+    override fun unsupportedReason(next: AcState): String? {
+        if (!next.power) return if (off == null) "This remote has no Off code." else null
+        if (table[next.mode to next.tempC] == null)
+            return "This remote has no captured code for ${next.mode.label} ${next.tempC}°C."
+        return null
+    }
+
+    private fun signal(spec: IrCommandSpec): IrSignal? =
+        (IrEncoder.encode(spec) as? EncodeResult.Ok)?.signal
+
+    override fun encodeTransition(previous: AcState, next: AcState): List<IrSignal> {
+        val frames = ArrayList<IrSignal>()
+        if (!next.power) {
+            if (previous.power) off?.let { signal(it) }?.let(frames::add)
+            return frames
+        }
+        val turningOn = !previous.power
+        if (turningOn || previous.mode != next.mode || previous.tempC != next.tempC) {
+            table[next.mode to next.tempC]?.let { signal(it) }?.let(frames::add)
+        }
+        if (!turningOn) {
+            if (previous.swing != next.swing) toggles["swing"]?.let { signal(it) }?.let(frames::add)
+            if (previous.turbo != next.turbo) toggles["turbo"]?.let { signal(it) }?.let(frames::add)
+            if (previous.sleep != next.sleep) toggles["sleep"]?.let { signal(it) }?.let(frames::add)
+        }
+        return frames
+    }
+
+    companion object {
+        private val STATE_NAME = Regex("^(cool|heat|dry|fan|auto)[ _-]?(\\d{2})$", RegexOption.IGNORE_CASE)
+
+        /** True for labels like "Cool_23" that are state codes handled by the AC display, not extra buttons. */
+        fun isStateLabel(label: String) = STATE_NAME.matches(label.trim())
+
+        /** Builds a table encoder from a profile, or null when the profile has no per-state codes. */
+        fun from(profile: com.nexus.remote.domain.IrProfile): TableAcEncoder? {
+            val table = HashMap<Pair<AcMode, Int>, IrCommandSpec>()
+            for ((label, spec) in profile.extras) {
+                val m = STATE_NAME.matchEntire(label.trim()) ?: continue
+                val mode = when (m.groupValues[1].lowercase()) {
+                    "cool" -> AcMode.COOL
+                    "heat" -> AcMode.HEAT
+                    "dry" -> AcMode.DRY
+                    "fan" -> AcMode.FAN
+                    else -> AcMode.AUTO
+                }
+                table.putIfAbsent(mode to m.groupValues[2].toInt(), spec)
+            }
+            if (table.isEmpty()) return null
+            val off = profile.commands[com.nexus.remote.domain.ButtonId.POWER_OFF]
+                ?: profile.extras.entries.firstOrNull { it.key.equals("off", true) || it.key.equals("power off", true) }?.value
+                ?: profile.commands[com.nexus.remote.domain.ButtonId.POWER]
+            val toggles = HashMap<String, IrCommandSpec>()
+            profile.commands[com.nexus.remote.domain.ButtonId.AC_SWING]?.let { toggles["swing"] = it }
+            profile.commands[com.nexus.remote.domain.ButtonId.AC_TURBO]?.let { toggles["turbo"] = it }
+            profile.commands[com.nexus.remote.domain.ButtonId.AC_SLEEP]?.let { toggles["sleep"] = it }
+            return TableAcEncoder(table, off, toggles)
         }
     }
 }

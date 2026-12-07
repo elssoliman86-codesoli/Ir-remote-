@@ -10,7 +10,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.nexus.remote.ui.theme.NexusColors
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,11 +31,13 @@ import com.nexus.remote.domain.DeviceCategory
 import com.nexus.remote.ui.components.Haptics
 import com.nexus.remote.ui.components.LocalUiPrefs
 import com.nexus.remote.ui.components.UiPrefs
+import com.nexus.remote.ui.screens.CustomRemoteScreen
 import com.nexus.remote.ui.screens.HomeScreen
 import com.nexus.remote.ui.screens.RemoteScreen
 import com.nexus.remote.ui.screens.SettingsScreen
 import com.nexus.remote.ui.screens.WizardScreen
 import com.nexus.remote.ui.theme.NexusTheme
+import com.nexus.remote.ui.viewmodel.CustomRemoteViewModel
 import com.nexus.remote.ui.viewmodel.HomeViewModel
 import com.nexus.remote.ui.viewmodel.RemoteViewModel
 import com.nexus.remote.ui.viewmodel.SettingsViewModel
@@ -56,6 +63,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 CompositionLocalProvider(LocalUiPrefs provides prefs) {
+                  // A Surface supplies the default text/icon colour; without it text is drawn black on the dark background.
+                  Surface(modifier = Modifier.fillMaxSize(), color = NexusColors.Background, contentColor = Color.White) {
                     val nav = rememberNavController()
                     NavHost(
                         navController = nav,
@@ -71,7 +80,8 @@ class MainActivity : ComponentActivity() {
                                 vm = vm,
                                 onOpenRemote = { nav.navigate("remote/$it") },
                                 onAddRemote = { cat -> nav.navigate("wizard?category=${cat?.dbId.orEmpty()}") },
-                                onOpenSettings = { nav.navigate("settings") }
+                                onOpenSettings = { nav.navigate("settings") },
+                                onCustom = { nav.navigate("custom") }
                             )
                         }
                         composable(
@@ -83,7 +93,8 @@ class MainActivity : ComponentActivity() {
                             RemoteScreen(
                                 vm = vm,
                                 onBack = { nav.popBackStack() },
-                                onOpenWizard = { nav.navigate("wizard?category=") }
+                                onOpenWizard = { nav.navigate("wizard?category=") },
+                                onEditCustom = { profileId -> nav.navigate("custom?profile=${android.net.Uri.encode(profileId)}&remote=$id") }
                             )
                         }
                         composable(
@@ -99,7 +110,27 @@ class MainActivity : ComponentActivity() {
                                 onClose = { nav.popBackStack() },
                                 onSaved = { id ->
                                     nav.navigate("remote/$id") { popUpTo("home") }
-                                }
+                                },
+                                onCustom = { nav.navigate("custom") }
+                            )
+                        }
+                        composable(
+                            "custom?profile={profile}&remote={remote}",
+                            arguments = listOf(
+                                navArgument("profile") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("remote") { type = NavType.LongType; defaultValue = 0L }
+                            )
+                        ) { entry ->
+                            val profileId = entry.arguments?.getString("profile").orEmpty().ifBlank { null }
+                            val remoteId = entry.arguments?.getLong("remote") ?: 0L
+                            val vm: CustomRemoteViewModel = viewModel(
+                                key = "custom-${profileId ?: "new"}-$remoteId",
+                                factory = CustomRemoteViewModel.Factory(container, profileId, remoteId, DeviceCategory.OTHER)
+                            )
+                            CustomRemoteScreen(
+                                vm = vm,
+                                onClose = { nav.popBackStack() },
+                                onSaved = { id -> nav.navigate("remote/$id") { popUpTo("home") } }
                             )
                         }
                         composable("settings") {
@@ -110,6 +141,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                  }
                 }
             }
         }

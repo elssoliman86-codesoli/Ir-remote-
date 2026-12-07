@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Palette
@@ -50,8 +51,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexus.remote.domain.ButtonId
+import com.nexus.remote.domain.ProfileSource
 import com.nexus.remote.ui.components.ProblemPanel
 import com.nexus.remote.ui.components.RemoteActions
+import com.nexus.remote.ir.protocol.TableAcEncoder
+import com.nexus.remote.ui.components.MoreButtons
 import com.nexus.remote.ui.components.RemoteBody
 import com.nexus.remote.ui.components.RemoteLayoutFor
 import com.nexus.remote.ui.components.LocalRemote
@@ -61,7 +65,7 @@ import com.nexus.remote.ui.viewmodel.RemoteViewModel
 import kotlinx.coroutines.delay
 
 @Composable
-fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Unit) {
+fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Unit, onEditCustom: (String) -> Unit = {}) {
     val ui by vm.ui.collectAsState()
     val pulse by vm.pulse.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -105,6 +109,9 @@ fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Un
                             "Favorite",
                             tint = if (remote.favorite) NexusColors.Warn else NexusColors.TextSecondary
                         )
+                    }
+                    if (profile?.source == ProfileSource.CUSTOM) {
+                        IconButton(onClick = { onEditCustom(profile.id) }) { Icon(Icons.Filled.Build, "Edit buttons") }
                     }
                     IconButton(onClick = { showLook = true }) { Icon(Icons.Filled.Palette, "Appearance") }
                     IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, "Rename") }
@@ -152,21 +159,23 @@ fun RemoteScreen(vm: RemoteViewModel, onBack: () -> Unit, onOpenWizard: () -> Un
                                 accent = accent,
                                 scale = remote.buttonScale,
                                 press = { b: ButtonId, repeat: Boolean -> vm.press(b, repeat) },
-                                unavailable = { b: ButtonId -> vm.unavailable(b) }
+                                unavailable = { b: ButtonId -> vm.unavailable(b) },
+                                pressExtra = { label: String, repeat: Boolean -> vm.pressExtra(label, repeat) }
                             )
                         }
                         CompositionLocalProvider(LocalRemote provides actions) {
                             RemoteBody(accent = accent, transmitting = transmitting) {
-                                if (profile.isAc) {
-                                    val caps = profile.acEncoder!!.capabilities
+                                val encoder = profile.acEncoder
+                                if (profile.isAc && encoder != null) {
                                     AcRemoteContent(
                                         state = ui.acState,
-                                        caps = caps,
+                                        caps = encoder.capabilities,
                                         accent = accent,
                                         timerRemainingSec = ui.timerRemainingSec,
                                         onChange = vm::updateAc,
                                         onTimer = vm::setOffTimer
                                     )
+                                    MoreButtons(profile, AC_UI_KEYS, skipExtra = { TableAcEncoder.isStateLabel(it) })
                                 } else {
                                     RemoteLayoutFor(profile, remote.layout)
                                 }
@@ -264,3 +273,7 @@ private fun <T> ChoiceRow(options: List<Pair<String, T>>, selected: T, onSelect:
         }
     }
 }
+
+private val AC_UI_KEYS = setOf(
+    ButtonId.POWER, ButtonId.POWER_ON, ButtonId.POWER_OFF, ButtonId.AC_SWING, ButtonId.AC_TURBO, ButtonId.AC_SLEEP
+)

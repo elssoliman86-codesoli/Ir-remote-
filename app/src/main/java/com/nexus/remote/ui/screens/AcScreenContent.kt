@@ -151,10 +151,10 @@ fun AcRemoteContent(
             description = "Temperature down",
             modifier = Modifier.size(width = 88.dp, height = 88.dp),
             shape = CircleShape,
-            enabled = state.mode != AcMode.FAN && state.tempC > caps.minTemp,
+            enabled = state.mode != AcMode.FAN && caps.canStep(state.mode, state.tempC, -1),
             repeatable = true,
-            onRepeat = { onChange { it.copy(tempC = it.tempC - 1) } },
-            onPress = { onChange { it.copy(tempC = it.tempC - 1) } }
+            onRepeat = { onChange { it.copy(tempC = caps.step(it.mode, it.tempC, -1)) } },
+            onPress = { onChange { it.copy(tempC = caps.step(it.mode, it.tempC, -1)) } }
         ) { Icon(Icons.Filled.Remove, null, tint = Color.White, modifier = Modifier.size(38.dp)) }
 
         PowerKey(
@@ -166,10 +166,10 @@ fun AcRemoteContent(
             description = "Temperature up",
             modifier = Modifier.size(width = 88.dp, height = 88.dp),
             shape = CircleShape,
-            enabled = state.mode != AcMode.FAN && state.tempC < caps.maxTemp,
+            enabled = state.mode != AcMode.FAN && caps.canStep(state.mode, state.tempC, 1),
             repeatable = true,
-            onRepeat = { onChange { it.copy(tempC = it.tempC + 1) } },
-            onPress = { onChange { it.copy(tempC = it.tempC + 1) } }
+            onRepeat = { onChange { it.copy(tempC = caps.step(it.mode, it.tempC, 1)) } },
+            onPress = { onChange { it.copy(tempC = caps.step(it.mode, it.tempC, 1)) } }
         ) { Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(38.dp)) }
     }
 
@@ -177,7 +177,7 @@ fun AcRemoteContent(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AcMode.values().forEach { mode ->
             val supported = mode in caps.modes
-            PhysicalKey(
+            if (supported || caps.temps == null) PhysicalKey(
                 description = mode.label,
                 modifier = Modifier.weight(1f).height(66.dp),
                 enabled = supported,
@@ -193,8 +193,8 @@ fun AcRemoteContent(
         }
     }
 
-    SectionLabel("Fan speed")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (caps.fans.isNotEmpty()) SectionLabel("Fan speed")
+    if (caps.fans.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AcFan.values().forEach { fan ->
             PhysicalKey(
                 description = "Fan " + fan.label,

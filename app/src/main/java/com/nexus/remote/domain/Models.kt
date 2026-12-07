@@ -2,7 +2,9 @@ package com.nexus.remote.domain
 
 import com.nexus.remote.ir.protocol.AcProtocolEncoder
 import com.nexus.remote.ir.protocol.AcProtocols
+import com.nexus.remote.ir.protocol.CoolixEncoder
 import com.nexus.remote.ir.protocol.IrCommandSpec
+import com.nexus.remote.ir.protocol.TableAcEncoder
 
 enum class DeviceCategory(val dbId: String, val label: String) {
     TV("TV", "TV"),
@@ -21,9 +23,10 @@ enum class DeviceCategory(val dbId: String, val label: String) {
     }
 }
 
-/** Every logical button a remote layout can show. Profiles map these to real IR commands. */
+/** Every logical button a remote layout can place. Profiles map these to real IR commands. */
 enum class ButtonId(val label: String) {
-    POWER("Power"), SOURCE("Input"), SETTINGS("Settings"), MUTE("Mute"),
+    POWER("Power"), POWER_ON("Power on"), POWER_OFF("Power off"),
+    SOURCE("Input"), SETTINGS("Settings"), MUTE("Mute"),
     UP("Up"), DOWN("Down"), LEFT("Left"), RIGHT("Right"), OK("OK"),
     BACK("Back"), HOME("Home"), MENU("Menu"), EXIT("Exit"), INFO("Info"), GUIDE("Guide"),
     VOL_UP("Vol +"), VOL_DOWN("Vol -"), CH_UP("Ch +"), CH_DOWN("Ch -"),
@@ -36,17 +39,31 @@ enum class ButtonId(val label: String) {
     ZOOM_IN("Zoom +"), ZOOM_OUT("Zoom -"), FREEZE("Freeze"), KEYSTONE_UP("Keystone +"), KEYSTONE_DOWN("Keystone -"),
     BASS_UP("Bass +"), BASS_DOWN("Bass -"), TREBLE_UP("Treble +"), TREBLE_DOWN("Treble -"),
     SURROUND("Surround"), EQ("EQ"), INPUT_AUX("Aux"), INPUT_BT("Bluetooth"), INPUT_OPTICAL("Optical"),
-    FAN_SPEED("Speed"), FAN_OSC("Swing"), FAN_TIMER("Timer"), FAN_MODE("Mode"), LIGHT("Light"), FAN_SPEED_UP("Speed +"), FAN_SPEED_DOWN("Speed -");
+    FAN_SPEED("Speed"), FAN_OSC("Swing"), FAN_TIMER("Timer"), FAN_MODE("Mode"), LIGHT("Light"),
+    FAN_SPEED_UP("Speed +"), FAN_SPEED_DOWN("Speed -"),
+    TEMP_UP("Temp +"), TEMP_DOWN("Temp -"),
+    AC_MODE("Mode"), AC_FAN("Fan"), AC_SWING("Swing"), AC_TIMER("Timer"), AC_SLEEP("Sleep"), AC_TURBO("Turbo");
 
     companion object {
-        fun fromName(name: String): ButtonId? = values().firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+        private val byName: Map<String, ButtonId> = values().associateBy { it.name.lowercase() }
+
+        fun fromName(name: String): ButtonId? = byName[name.trim().lowercase()]
 
         fun digit(d: Int): ButtonId = values().first { it.name == "NUM_$d" }
     }
 }
 
+/** How widely a code family is confirmed. Derived from how many independent remotes share it in the community database. */
 enum class Confidence(val label: String) {
-    HIGH("Verified table"), MEDIUM("Partial / verify on device"), UNKNOWN("Imported / unverified")
+    HIGH("Seen on 3+ remotes"), MEDIUM("Seen on 2 remotes"), UNKNOWN("Single community capture");
+
+    companion object {
+        fun fromCount(count: Int) = when {
+            count >= 3 -> HIGH
+            count == 2 -> MEDIUM
+            else -> UNKNOWN
+        }
+    }
 }
 
 enum class ProfileSource { BUNDLED, IMPORTED, CUSTOM }
@@ -60,25 +77,38 @@ data class IrProfile(
     val protocolName: String,
     val models: List<String>,
     val confidence: Confidence,
+    /** Buttons the app knows how to place on a layout. */
     val commands: Map<ButtonId, IrCommandSpec>,
-    val source: ProfileSource
+    /** Any other buttons, shown under their original name. */
+    val extras: Map<String, IrCommandSpec> = emptyMap(),
+    val source: ProfileSource,
+    /** How many source remotes share this code family (used to order candidates). */
+    val popularity: Int = 1
 ) {
     val isAc: Boolean get() = category == DeviceCategory.AC
 
-    val acEncoder: AcProtocolEncoder? get() = if (isAc) AcProtocols.get(protocolName) else null
+    /** State-based air conditioner support (full-state protocols). Null for button-style remotes. */
+    val acEncoder: AcProtocolEncoder? by lazy {
+        if (!isAc) null
+        else AcProtocols.get(protocolName) ?: TableAcEncoder.from(this)
+    }
 
     /** True when this build can really transmit something for this profile. */
-    val isSupported: Boolean get() = if (isAc) acEncoder != null else commands.isNotEmpty()
+    val isSupported: Boolean
+        get() = when {
+            isAc && protocolName.equals(CoolixEncoder.id, ignoreCase = true) -> true
+            else -> commands.isNotEmpty() || extras.isNotEmpty()
+        }
+
+    /** The code used by the wizard to test a profile: power, then any other button. */
+    val testSpec: IrCommandSpec?
+        get() = commands[ButtonId.POWER] ?: commands[ButtonId.POWER_ON] ?: commands[ButtonId.MUTE]
+            ?: commands.values.firstOrNull() ?: extras.values.firstOrNull()
+
+    /** Identifies a code family; profiles with the same signature behave identically for the power key. */
+    val signature: String get() = testSpec?.serialize() ?: id
 
     /** Clear explanation shown instead of a fake remote when the profile cannot be used. */
     val unsupportedReason: String?
-        get() = when {
-            isSupported -> null
-            isAc -> {
-                val family = AcProtocols.knownUnsupported[protocolName.uppercase()] ?: protocolName
-                "$brand air conditioners use the $family protocol, which this version of NEXUS REMOTE cannot encode yet. " +
-                    "Showing a remote for it would send nothing useful, so it is not offered."
-            }
-            else -> "This profile contains no usable IR commands."
-        }
+        get() = if (isSupported) null else "This profile contains no usable IR commands."
 }

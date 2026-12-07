@@ -35,11 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -126,7 +127,7 @@ fun PhysicalKey(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.38f
             }
-            .shadow(elevation, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+            .softShadow(elevation, shape)
             .clip(shape)
             .background(brush)
             .then(
@@ -297,7 +298,7 @@ fun Rocker(
     Column(
         modifier = modifier
             .width(width * s)
-            .shadow(8.dp, RoundedCornerShape(corner), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+            .softShadow(8.dp, RoundedCornerShape(corner))
             .clip(RoundedCornerShape(corner))
             .background(Brush.verticalGradient(listOf(NexusColors.KeyTop, NexusColors.KeyBottom)))
             .border(
@@ -330,6 +331,41 @@ fun Rocker(
             shape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner),
             repeatable = true,
             style = KeyStyle.FLAT
+        )
+    }
+}
+
+/**
+ * Cheap drop shadow: one translucent copy of the shape drawn behind the key. Android's built-in elevation
+ * shadows are noticeably more expensive, and a remote has dozens of keys on screen at once.
+ */
+fun Modifier.softShadow(elevation: Dp, shape: Shape): Modifier =
+    if (elevation.value <= 0f) this else drawBehind {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        translate(left = 0f, top = elevation.toPx() * 0.75f) {
+            drawOutline(outline, Color.Black.copy(alpha = 0.55f))
+        }
+    }
+
+/** A key for a button that has no logical id on the layout (Netflix, Sleep, Aspect...), labelled with its own name. */
+@Composable
+fun ExtraKey(label: String, modifier: Modifier = Modifier, width: Dp = 96.dp, height: Dp = 48.dp) {
+    val remote = LocalRemote.current
+    val s = remote.scale
+    PhysicalKey(
+        description = label,
+        modifier = modifier.size(width * s, height * s),
+        accent = remote.accent,
+        onPress = { remote.pressExtra(label, false) }
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
 }

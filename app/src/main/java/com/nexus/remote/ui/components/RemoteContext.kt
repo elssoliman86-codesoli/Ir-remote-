@@ -35,9 +35,15 @@ class RemoteActions(
     val accent: Color,
     val scale: Float,
     val press: (button: ButtonId, isRepeat: Boolean) -> Unit,
-    val unavailable: (ButtonId) -> Unit
+    val unavailable: (ButtonId) -> Unit,
+    /** Presses a button that has no logical id, by its label (e.g. "Netflix"). */
+    val pressExtra: (label: String, isRepeat: Boolean) -> Unit = { _, _ -> }
 ) {
-    fun has(button: ButtonId): Boolean = profile?.commands?.containsKey(button) == true
+    fun has(button: ButtonId): Boolean {
+        val c = profile?.commands ?: return false
+        if (button == ButtonId.POWER) return c.containsKey(ButtonId.POWER) || c.containsKey(ButtonId.POWER_ON) || c.containsKey(ButtonId.POWER_OFF)
+        return c.containsKey(button)
+    }
     fun hasAny(vararg buttons: ButtonId): Boolean = buttons.any { has(it) }
 }
 

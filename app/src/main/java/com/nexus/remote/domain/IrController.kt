@@ -27,6 +27,12 @@ class IrController(private val transmitter: IrTransmitter) {
 
     fun hardwareStatus(): IrHardwareStatus = transmitter.status()
 
+    /** Forces the IR hardware to be queried again. */
+    fun refreshHardware(): IrHardwareStatus {
+        transmitter.refresh()
+        return transmitter.status()
+    }
+
     suspend fun send(spec: IrCommandSpec, isRepeat: Boolean = false): IrSendResult = withContext(irDispatcher) {
         if (!isRepeat) toggle = !toggle
         when (val encoded = IrEncoder.encode(spec, toggle)) {

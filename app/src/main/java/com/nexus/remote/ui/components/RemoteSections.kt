@@ -68,10 +68,12 @@ fun KeyRowOf(
     width: Dp = 64.dp,
     height: Dp = 48.dp,
     repeatable: Boolean = false,
-    textSize: Int = 14
+    textSize: Int = 14,
+    /** false: the whole row disappears when the profile has none of its buttons (for rarely used rows). */
+    alwaysShow: Boolean = true
 ) {
     val remote = LocalRemote.current
-    if (specs.none { remote.has(it.button) }) return
+    if (!alwaysShow && specs.none { remote.has(it.button) }) return
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -95,7 +97,6 @@ fun KeyRowOf(
 @Composable
 fun NumberPad(bottomLeft: KeySpec? = null, bottomRight: KeySpec? = null) {
     val remote = LocalRemote.current
-    if (ButtonId.values().filter { it.name.startsWith("NUM_") }.none { remote.has(it) }) return
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         for (row in 0 until 3) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -119,11 +120,8 @@ fun NumberPad(bottomLeft: KeySpec? = null, bottomRight: KeySpec? = null) {
 
 @Composable
 fun NavCluster(extraRow: List<KeySpec> = DEFAULT_NAV_KEYS) {
-    val remote = LocalRemote.current
-    if (remote.hasAny(ButtonId.UP, ButtonId.DOWN, ButtonId.LEFT, ButtonId.RIGHT, ButtonId.OK)) {
-        DPad()
-        Spacer(Modifier.height(14.dp))
-    }
+    DPad()
+    Spacer(Modifier.height(14.dp))
     KeyRowOf(extraRow)
 }
 
@@ -167,16 +165,13 @@ fun RockerPair(
     rightLabel: String? = null, rightUp: ButtonId? = null, rightDown: ButtonId? = null,
     centre: @Composable () -> Unit = {}
 ) {
-    val remote = LocalRemote.current
-    val showLeft = remote.hasAny(leftUp, leftDown)
-    val showRight = rightUp != null && rightDown != null && remote.hasAny(rightUp, rightDown)
-    if (!showLeft && !showRight) return
+    val showRight = rightUp != null && rightDown != null
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showLeft) Rocker(leftLabel, leftUp, leftDown)
+        Rocker(leftLabel, leftUp, leftDown)
         centre()
         if (showRight) Rocker(rightLabel.orEmpty(), rightUp!!, rightDown!!)
     }
@@ -238,6 +233,7 @@ fun TvLayout(compact: Boolean) {
             bottomLeft = KeySpec(ButtonId.GUIDE, label = "GUIDE"),
             bottomRight = INFO_KEY
         )
+        ColorKeysRow()
         PlaybackRow()
     }
 }
@@ -265,10 +261,11 @@ fun SatelliteLayout(compact: Boolean) {
                 KeySpec(ButtonId.SUBTITLE, Icons.Filled.Subtitles),
                 KeySpec(ButtonId.AUDIO_TRACK, label = "AUD"),
                 KeySpec(ButtonId.SOURCE, INPUT_KEY.icon)
-            )
+            ),
+            alwaysShow = false
         )
         PlaybackRow()
-        KeyRowOf(listOf(KeySpec(ButtonId.RECORD, Icons.Filled.FiberManualRecord)))
+        KeyRowOf(listOf(KeySpec(ButtonId.RECORD, Icons.Filled.FiberManualRecord)), alwaysShow = false)
     }
 }
 
@@ -397,32 +394,100 @@ fun FanLayout() {
 }
 
 /**
- * Layout for profiles without a fixed category design (category "Other", or a hand-built custom remote):
- * lists exactly the buttons the profile defines, in the order the user arranged them.
+ * Layout for profiles without a fixed category design (category "Other", button-style air conditioners, or a
+ * hand-built custom remote): shows exactly the buttons the profile defines, in the order the profile lists them.
  */
 @Composable
 fun GenericLayout(profile: IrProfile) {
-    val buttons = profile.commands.keys.toList()
-    if (buttons.contains(ButtonId.POWER)) {
+    val remote = LocalRemote.current
+    if (remote.has(ButtonId.POWER)) {
         RemotePowerKey()
         Spacer(Modifier.height(10.dp))
     }
-    val rest = buttons.filter { it != ButtonId.POWER }
+    val ids = profile.commands.keys.filter { it != ButtonId.POWER }.map { it to it.label }
+    val extras = profile.extras.keys.map { null to it }
+    val all: List<Pair<ButtonId?, String>> = ids + extras
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        rest.chunked(3).forEach { chunk ->
+        all.chunked(3).forEach { chunk ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                chunk.forEach { b -> RemoteKey(b, label = b.label, width = 92.dp, height = 56.dp, textSize = 13) }
+                chunk.forEach { (id, label) ->
+                    if (id != null) RemoteKey(id, label = label, width = 96.dp, height = 52.dp, textSize = 13)
+                    else ExtraKey(label, height = 52.dp)
+                }
             }
         }
     }
     Spacer(Modifier.height(10.dp))
 }
 
+/** Every button of the profile that the category layout has no dedicated key for, so nothing is ever hidden. */
+@Composable
+fun MoreButtons(profile: IrProfile, used: Set<ButtonId>, skipExtra: (String) -> Boolean = { false }) {
+    val ids = profile.commands.keys.filter { it !in used }.map { it to it.label }
+    val extras = profile.extras.keys.filter { !skipExtra(it) }.map { null to it }
+    val all: List<Pair<ButtonId?, String>> = ids + extras
+    if (all.isEmpty()) return
+    SectionLabel("More buttons")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        all.chunked(3).forEach { chunk ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                chunk.forEach { (id, label) ->
+                    if (id != null) RemoteKey(id, label = label, width = 96.dp, height = 48.dp, textSize = 12)
+                    else ExtraKey(label)
+                }
+            }
+        }
+    }
+}
+
+private val NAV_KEYS = setOf(ButtonId.UP, ButtonId.DOWN, ButtonId.LEFT, ButtonId.RIGHT, ButtonId.OK)
+private val NUM_KEYS = (0..9).map { ButtonId.digit(it) }.toSet()
+private val PLAY_KEYS = setOf(ButtonId.REWIND, ButtonId.PLAY, ButtonId.PAUSE, ButtonId.STOP, ButtonId.FORWARD)
+private val COLOR_KEYS = setOf(ButtonId.RED, ButtonId.GREEN, ButtonId.YELLOW, ButtonId.BLUE)
+private val VOL_CH = setOf(ButtonId.VOL_UP, ButtonId.VOL_DOWN, ButtonId.CH_UP, ButtonId.CH_DOWN)
+
+/** Buttons that have a dedicated place on the category layout. */
+fun layoutUsed(category: DeviceCategory): Set<ButtonId> = when (category) {
+    DeviceCategory.TV -> NAV_KEYS + NUM_KEYS + PLAY_KEYS + COLOR_KEYS + VOL_CH + setOf(
+        ButtonId.POWER, ButtonId.SOURCE, ButtonId.SETTINGS, ButtonId.MUTE, ButtonId.BACK, ButtonId.HOME,
+        ButtonId.MENU, ButtonId.EXIT, ButtonId.INFO, ButtonId.GUIDE
+    )
+    DeviceCategory.SATELLITE -> NAV_KEYS + NUM_KEYS + PLAY_KEYS + COLOR_KEYS + VOL_CH + setOf(
+        ButtonId.POWER, ButtonId.MUTE, ButtonId.FAV, ButtonId.GUIDE, ButtonId.MENU, ButtonId.EXIT, ButtonId.INFO,
+        ButtonId.BACK, ButtonId.TEXT, ButtonId.SUBTITLE, ButtonId.AUDIO_TRACK, ButtonId.SOURCE, ButtonId.RECORD
+    )
+    DeviceCategory.TV_BOX -> NAV_KEYS + NUM_KEYS + PLAY_KEYS + VOL_CH + setOf(
+        ButtonId.HOME, ButtonId.SETTINGS, ButtonId.MUTE, ButtonId.POWER, ButtonId.BACK, ButtonId.MENU, ButtonId.SOURCE
+    )
+    DeviceCategory.PROJECTOR -> NAV_KEYS + setOf(
+        ButtonId.POWER, ButtonId.SOURCE, ButtonId.MENU, ButtonId.MUTE, ButtonId.BACK, ButtonId.EXIT, ButtonId.INFO,
+        ButtonId.VOL_UP, ButtonId.VOL_DOWN, ButtonId.ZOOM_IN, ButtonId.ZOOM_OUT, ButtonId.KEYSTONE_UP,
+        ButtonId.KEYSTONE_DOWN, ButtonId.FREEZE, ButtonId.SETTINGS
+    )
+    DeviceCategory.DVD -> NAV_KEYS + NUM_KEYS + PLAY_KEYS + setOf(
+        ButtonId.EJECT, ButtonId.TITLE, ButtonId.MENU, ButtonId.POWER, ButtonId.BACK, ButtonId.INFO, ButtonId.SETTINGS,
+        ButtonId.PREV, ButtonId.NEXT, ButtonId.SUBTITLE, ButtonId.AUDIO_TRACK, ButtonId.VOL_UP, ButtonId.VOL_DOWN
+    )
+    DeviceCategory.AUDIO -> NAV_KEYS + NUM_KEYS + setOf(
+        ButtonId.POWER, ButtonId.SOURCE, ButtonId.MUTE, ButtonId.EQ, ButtonId.VOL_UP, ButtonId.VOL_DOWN,
+        ButtonId.BASS_UP, ButtonId.BASS_DOWN, ButtonId.SURROUND, ButtonId.TREBLE_UP, ButtonId.TREBLE_DOWN,
+        ButtonId.INPUT_AUX, ButtonId.INPUT_BT, ButtonId.INPUT_OPTICAL, ButtonId.PREV, ButtonId.PLAY, ButtonId.PAUSE,
+        ButtonId.STOP, ButtonId.NEXT, ButtonId.BACK, ButtonId.MENU
+    )
+    DeviceCategory.FAN -> setOf(
+        ButtonId.POWER, ButtonId.FAN_MODE, ButtonId.LIGHT, ButtonId.FAN_TIMER, ButtonId.FAN_SPEED_UP,
+        ButtonId.FAN_SPEED_DOWN, ButtonId.FAN_SPEED, ButtonId.FAN_OSC
+    )
+    else -> emptySet()
+}
+
 /** Picks the dedicated layout for a profile's device category. */
 @Composable
 fun RemoteLayoutFor(profile: IrProfile, layout: String) {
     val compact = layout == "COMPACT"
-    if (profile.source == ProfileSource.CUSTOM) {
+    val dedicated = profile.source != ProfileSource.CUSTOM && !profile.isAc &&
+        profile.category != DeviceCategory.OTHER
+    if (!dedicated) {
         GenericLayout(profile)
         return
     }
@@ -434,6 +499,7 @@ fun RemoteLayoutFor(profile: IrProfile, layout: String) {
         DeviceCategory.DVD -> DvdLayout(compact)
         DeviceCategory.AUDIO -> AudioLayout(compact)
         DeviceCategory.FAN -> FanLayout()
-        DeviceCategory.OTHER, DeviceCategory.AC -> GenericLayout(profile)
+        else -> GenericLayout(profile)
     }
+    MoreButtons(profile, layoutUsed(profile.category))
 }

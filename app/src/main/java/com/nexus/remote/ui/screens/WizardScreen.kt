@@ -66,14 +66,15 @@ import com.nexus.remote.ui.viewmodel.WizardStep
 import com.nexus.remote.ui.viewmodel.WizardUiState
 import com.nexus.remote.ui.viewmodel.WizardViewModel
 
-private val STEP_ORDER = listOf(WizardStep.CATEGORY, WizardStep.BRAND, WizardStep.MODEL, WizardStep.TEST, WizardStep.CONFIRM, WizardStep.SAVE)
+private val STEP_ORDER = listOf(WizardStep.CATEGORY, WizardStep.BRAND, WizardStep.MODEL, WizardStep.TEST, WizardStep.SAVE)
 
 @Composable
 fun WizardScreen(
     vm: WizardViewModel,
     startCategory: DeviceCategory?,
     onClose: () -> Unit,
-    onSaved: (Long) -> Unit
+    onSaved: (Long) -> Unit,
+    onCustom: () -> Unit = {}
 ) {
     val ui by vm.ui.collectAsState()
     LaunchedEffect(startCategory) { if (startCategory != null && ui.category == null) vm.chooseCategory(startCategory) }
@@ -103,10 +104,9 @@ fun WizardScreen(
         Box(Modifier.weight(1f).padding(16.dp)) {
             when (ui.step) {
                 WizardStep.CATEGORY -> CategoryStep(onPick = vm::chooseCategory)
-                WizardStep.BRAND -> BrandStep(ui, vm)
+                WizardStep.BRAND -> BrandStep(ui, vm, onCustom)
                 WizardStep.MODEL -> ModelStep(ui, vm)
                 WizardStep.TEST -> TestStep(ui, vm)
-                WizardStep.CONFIRM -> ConfirmStep(ui, vm)
                 WizardStep.SAVE -> SaveStep(ui, vm)
             }
         }
@@ -118,7 +118,6 @@ private fun titleFor(step: WizardStep) = when (step) {
     WizardStep.BRAND -> "Manufacturer"
     WizardStep.MODEL -> "Model"
     WizardStep.TEST -> "Test signal"
-    WizardStep.CONFIRM -> "Did it respond?"
     WizardStep.SAVE -> "Save"
 }
 
@@ -152,7 +151,7 @@ private fun CategoryStep(onPick: (DeviceCategory) -> Unit) {
 }
 
 @Composable
-private fun BrandStep(ui: WizardUiState, vm: WizardViewModel) {
+private fun BrandStep(ui: WizardUiState, vm: WizardViewModel, onCustom: () -> Unit) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -161,8 +160,12 @@ private fun BrandStep(ui: WizardUiState, vm: WizardViewModel) {
             } catch (e: Exception) {
                 null
             }
-            if (text != null) vm.importFile(text, ui.brandQuery) else vm.setBrandQuery(ui.brandQuery)
+            if (text != null) vm.importFile(text)
         }
+    }
+    val shown = remember(ui.brandEntries, ui.brandQuery) {
+        val q = ui.brandQuery.trim()
+        if (q.isEmpty()) ui.brandEntries else ui.brandEntries.filter { it.name.contains(q, ignoreCase = true) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
@@ -174,23 +177,46 @@ private fun BrandStep(ui: WizardUiState, vm: WizardViewModel) {
             singleLine = true,
             shape = RoundedCornerShape(50)
         )
-        val brands = ui.brands
         if (ui.importMessage != null) Text(ui.importMessage, color = NexusColors.Warn, style = MaterialTheme.typography.bodyMedium)
-        if (brands.isEmpty()) {
-            ProblemPanel(
-                title = "Manufacturer not in the database",
-                message = "No built-in codes exist for \"${ui.brandQuery}\" in ${ui.category?.label ?: "this category"}. " +
-                    "You can import a community Flipper-IRDB .ir file for it, or try a Generic profile if one is listed.",
-                primaryAction = "Import .ir file" to { picker.launch(arrayOf("*/*")) }
-            )
+        if (ui.loading) {
+            Text("Loading codes...", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(brands) { brand ->
+                if (ui.brandQuery.isBlank() && ui.profiles.isNotEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NexusColors.Accent.copy(alpha = 0.18f))
+                                .border(1.dp, NexusColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .clickable { vm.startScan() }.padding(16.dp)
+                        ) {
+                            Text("I don't know the brand", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(
+                                "Tries every code family one by one, most common first. Tap Yes when the device reacts.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+                if (shown.isEmpty()) {
+                    item {
+                        ProblemPanel(
+                            title = "Manufacturer not in the database",
+                            message = "No built-in codes for \"${ui.brandQuery}\" in ${ui.category?.label ?: "this category"}. " +
+                                "Use \"I don't know the brand\", import a Flipper-IRDB .ir file, or build a custom remote.",
+                            primaryAction = "Import .ir file" to { picker.launch(arrayOf("*/*")) },
+                            secondaryAction = "Custom remote" to onCustom
+                        )
+                    }
+                }
+                items(shown, key = { it.name }) { entry ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NexusColors.Key)
-                            .clickable { vm.chooseBrand(brand) }.padding(16.dp),
+                            .clickable { vm.chooseBrand(entry.name) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
-                    ) { Text(brand, fontWeight = FontWeight.SemiBold, fontSize = 17.sp) }
+                    ) {
+                        Text(entry.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        Text("${entry.profiles}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
                 item {
                     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -199,6 +225,9 @@ private fun BrandStep(ui: WizardUiState, vm: WizardViewModel) {
                         Text("Import a Flipper-IRDB .ir file")
                     }
                 }
+                item {
+                    OutlinedButton(onClick = onCustom, modifier = Modifier.fillMaxWidth()) { Text("Build a custom remote") }
+                }
             }
         }
     }
@@ -206,27 +235,25 @@ private fun BrandStep(ui: WizardUiState, vm: WizardViewModel) {
 
 @Composable
 private fun ModelStep(ui: WizardUiState, vm: WizardViewModel) {
-    val models = ui.candidates.flatMap { it.models }.distinct()
+    val models = ui.models
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${ui.brand} ${ui.category?.label.orEmpty()}", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Pick the closest model, or skip if you don't know it. ${ui.candidates.size} compatible code " +
-                (if (ui.candidates.size == 1) "profile" else "profiles") + " will be tested one by one.",
+            "Pick your model if it is listed, or skip. The wizard tests ${ui.candidates.size} code " +
+                (if (ui.candidates.size == 1) "family" else "families") + " one by one, starting with this brand.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Button(
+            onClick = { vm.chooseModel(null) },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Accent)
+        ) { Text(if (models.isEmpty()) "Continue" else "I don't know the model") }
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(models) { model ->
+            items(models, key = { it }) { model ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NexusColors.Key)
                         .clickable { vm.chooseModel(model) }.padding(16.dp)
                 ) { Text(model) }
-            }
-            item {
-                Button(
-                    onClick = { vm.chooseModel(null) },
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Accent)
-                ) { Text(if (models.isEmpty()) "Continue" else "I don't know the model") }
             }
         }
     }
@@ -242,31 +269,34 @@ private fun TestStep(ui: WizardUiState, vm: WizardViewModel) {
             ProblemPanel("No profile available", "There are no code profiles for this selection.", primaryAction = "Back" to { vm.back() })
             return@Column
         }
-        if (!profile.isSupported) {
+        if (ui.hardware?.isUsable == false) {
             ProblemPanel(
-                "Protocol not supported",
-                profile.unsupportedReason.orEmpty(),
-                primaryAction = if (ui.hasMoreCandidates) "Try next profile" to { vm.tryNextProfile() } else null,
+                "No infrared emitter",
+                (ui.hardware.problem ?: "This phone cannot transmit IR.") +
+                    " The wizard cannot test a device without IR hardware, so nothing will be sent or saved as working."
+            )
+            return@Column
+        }
+        if (ui.exhausted) {
+            ProblemPanel(
+                "No more code families to try",
+                "None of the ${ui.candidates.size} code families made the device react. Check that the phone's IR window " +
+                    "points at the device's receiver, try again from a shorter distance, import a .ir file for your exact model, " +
+                    "or build a custom remote.",
+                primaryAction = "Start over" to { vm.chooseCategory(ui.category ?: DeviceCategory.TV) },
                 secondaryAction = "Back" to { vm.back() }
             )
             return@Column
         }
-        if (ui.hardware?.isUsable == false) {
-            ProblemPanel(
-                "No infrared emitter",
-                (ui.hardware.problem ?: "This phone cannot transmit IR.") + " The wizard cannot test a device without IR hardware, so nothing will be sent or saved as working."
-            )
-            return@Column
-        }
 
-        Text(profile.name, style = MaterialTheme.typography.titleLarge)
+        Text("${profile.brand}  -  ${profile.name}", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Profile ${ui.candidateIndex + 1} of ${ui.candidates.size}  -  ${profile.confidence.label}",
+            "Code family ${ui.candidateIndex + 1} of ${ui.candidates.size}  -  ${profile.confidence.label}",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium
         )
         Text(
-            if (profile.isAc) "Point the phone's IR window at the air conditioner and press the button. It sends a real power-on frame (24 C, cool)."
-            else "Point the top edge of the phone at the device and press the button. It sends the real power code of this profile.",
+            if (profile.isAc) "Point the phone's IR window at the air conditioner. The test sends a real power-on state (cool, about 24 C)."
+            else "Point the top edge of the phone at the device. The test sends the real power code of this family.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -274,7 +304,7 @@ private fun TestStep(ui: WizardUiState, vm: WizardViewModel) {
             onClick = vm::sendTest,
             modifier = Modifier.fillMaxWidth().height(60.dp),
             colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Power)
-        ) { Text(if (profile.isAc) "Send power-on test" else "Send power test", fontWeight = FontWeight.Bold) }
+        ) { Text(if (ui.testSent) "Send again" else "Send test signal", fontWeight = FontWeight.Bold) }
 
         ui.lastResult?.let { result ->
             Text(
@@ -285,7 +315,6 @@ private fun TestStep(ui: WizardUiState, vm: WizardViewModel) {
         }
 
         if (!profile.isAc) {
-            Text("Test remote", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val actions = remember(profile) {
                 RemoteActions(profile, NexusColors.Accent, 1f, { b, _ -> vm.sendButton(b) }, { })
             }
@@ -299,43 +328,15 @@ private fun TestStep(ui: WizardUiState, vm: WizardViewModel) {
             }
         }
 
-        Button(
-            onClick = vm::goToConfirm,
-            enabled = ui.testSent,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Accent)
-        ) { Text("Next: did the device respond?") }
-    }
-}
-
-@Composable
-private fun ConfirmStep(ui: WizardUiState, vm: WizardViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(12.dp))
-        Text("Did your ${ui.category?.label.orEmpty().lowercase()} respond?", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Only you can confirm this: the phone's IR hardware has no way to see the device.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Did the device respond?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
         Button(
             onClick = vm::deviceResponded,
-            modifier = Modifier.fillMaxWidth().height(60.dp),
+            enabled = ui.testSent,
+            modifier = Modifier.fillMaxWidth().height(58.dp),
             colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Good, contentColor = Color.Black)
         ) { Text("Yes, it worked", fontWeight = FontWeight.Bold) }
-        OutlinedButton(onClick = vm::backToTest, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("Send the test again") }
-        if (ui.hasMoreCandidates) {
-            Button(
-                onClick = { vm.tryNextProfile() },
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = NexusColors.Key)
-            ) { Text("No - try the next profile (${ui.candidates.size - ui.candidateIndex - 1} left)") }
-        } else {
-            ProblemPanel(
-                "No more compatible profiles",
-                "None of the built-in profiles for ${ui.brand} worked. You can import a Flipper-IRDB .ir file for this exact model, " +
-                    "choose a different manufacturer, or check that the phone's IR window is pointed at the device's receiver.",
-                primaryAction = "Choose another manufacturer" to { vm.back(); vm.back(); vm.back() }
-            )
+        OutlinedButton(onClick = vm::didNotRespond, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text(if (ui.hasMoreCandidates) "No - try the next one (${ui.candidates.size - ui.candidateIndex - 1} left)" else "No - nothing left to try")
         }
     }
 }
@@ -346,7 +347,7 @@ private fun SaveStep(ui: WizardUiState, vm: WizardViewModel) {
         Text("Name your remote", style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(value = ui.saveName, onValueChange = vm::setSaveName, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Text(
-            "Saved on this phone only. Working profile: ${ui.current?.name.orEmpty()}",
+            "Saved on this phone only. Code family: ${ui.current?.brand.orEmpty()} ${ui.current?.name.orEmpty()}",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Button(

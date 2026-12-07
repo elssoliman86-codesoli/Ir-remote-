@@ -35,6 +35,10 @@ sealed interface IrSendResult {
 
 interface IrTransmitter {
     fun status(): IrHardwareStatus
+
+    /** Re-reads the hardware state (cached by [status] otherwise). */
+    fun refresh()
+
     fun transmit(signal: IrSignal): IrSendResult
 }
 

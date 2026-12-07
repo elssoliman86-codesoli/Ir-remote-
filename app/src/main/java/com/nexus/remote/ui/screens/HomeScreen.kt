@@ -63,7 +63,8 @@ fun HomeScreen(
     vm: HomeViewModel,
     onOpenRemote: (Long) -> Unit,
     onAddRemote: (DeviceCategory?) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onCustom: () -> Unit = {}
 ) {
     val ui by vm.ui.collectAsState()
     LaunchedEffect(Unit) { vm.refreshHardware() }
@@ -142,6 +143,10 @@ fun HomeScreen(
             item { CategoryGrid(onPick = { onAddRemote(it) }) }
             item {
                 AddRemoteButton { onAddRemote(null) }
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.OutlinedButton(onClick = onCustom, modifier = Modifier.fillMaxWidth()) {
+                    Text("Create a custom remote from known codes")
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }

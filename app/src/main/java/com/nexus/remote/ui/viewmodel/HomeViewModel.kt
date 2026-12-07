@@ -52,7 +52,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun setQuery(text: String) = query.update { text }
 
     fun refreshHardware() {
-        hardware.value = container.irController.hardwareStatus()
+        hardware.value = container.irController.refreshHardware()
     }
 
     fun toggleFavorite(remote: RemoteEntity) {
