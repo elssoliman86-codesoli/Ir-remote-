@@ -1,0 +1,192 @@
+package com.nexus.remote.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.nexus.remote.AppContainer
+import com.nexus.remote.data.local.RemoteEntity
+import com.nexus.remote.domain.ButtonId
+import com.nexus.remote.domain.IrProfile
+import com.nexus.remote.ir.hardware.IrHardwareStatus
+import com.nexus.remote.ir.hardware.IrSendResult
+import com.nexus.remote.ir.hardware.describe
+import com.nexus.remote.ir.protocol.AcState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class RemoteUiState(
+    val loading: Boolean = true,
+    val remote: RemoteEntity? = null,
+    val profile: IrProfile? = null,
+    /** The remote exists but its IR profile is no longer in the database. */
+    val profileMissing: Boolean = false,
+    val acState: AcState = AcState(),
+    val hardware: IrHardwareStatus? = null,
+    /** Seconds left on the auto-off timer (works while the app is open). */
+    val timerRemainingSec: Int? = null
+)
+
+class RemoteViewModel(
+    private val remoteId: Long,
+    private val container: AppContainer
+) : ViewModel() {
+
+    private val _ui = MutableStateFlow(RemoteUiState(hardware = container.irController.hardwareStatus()))
+    val ui: StateFlow<RemoteUiState> = _ui.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    /** Increments every time a signal was really handed to the IR emitter (drives the lens glow). */
+    private val _pulse = MutableStateFlow(0)
+    val pulse: StateFlow<Int> = _pulse.asStateFlow()
+
+    private var acLoaded = false
+    private var timerJob: Job? = null
+    private var lastMessageAt = 0L
+
+    init {
+        viewModelScope.launch {
+            container.remotes.observe(remoteId).collect { entity ->
+                if (entity == null) {
+                    _ui.update { it.copy(loading = false, remote = null) }
+                    return@collect
+                }
+                val known = _ui.value.profile
+                val profile = if (known != null && known.id == entity.profileId) known else container.profiles.find(entity.profileId)
+                _ui.update {
+                    it.copy(
+                        loading = false,
+                        remote = entity,
+                        profile = profile,
+                        profileMissing = profile == null,
+                        acState = if (!acLoaded) AcState.parse(entity.acState) else it.acState
+                    )
+                }
+                acLoaded = true
+            }
+        }
+        viewModelScope.launch { container.remotes.markUsed(remoteId) }
+    }
+
+    fun refreshHardware() {
+        _ui.update { it.copy(hardware = container.irController.hardwareStatus()) }
+    }
+
+    // ------------------------------------------------------------------ standard remotes
+
+    fun press(button: ButtonId, isRepeat: Boolean) {
+        val profile = _ui.value.profile ?: return
+        val spec = profile.commands[button]
+        if (spec == null) {
+            unavailable(button)
+            return
+        }
+        viewModelScope.launch { handle(container.irController.send(spec, isRepeat)) }
+    }
+
+    fun unavailable(button: ButtonId) {
+        val name = _ui.value.profile?.name ?: "This profile"
+        say("$name has no code for ${button.label}. Try another profile or add it in a custom remote.")
+    }
+
+    // ------------------------------------------------------------------ air conditioner
+
+    /** Applies a change to the AC state and transmits the full resulting state. */
+    fun updateAc(change: (AcState) -> AcState) {
+        val profile = _ui.value.profile ?: return
+        val previous = _ui.value.acState
+        var next = change(previous)
+        profile.acEncoder?.capabilities?.let { caps ->
+            next = next.copy(tempC = next.tempC.coerceIn(caps.minTemp, caps.maxTemp))
+        }
+        if (next == previous) return
+
+        _ui.update { it.copy(acState = next) }
+        viewModelScope.launch { container.remotes.saveAcState(remoteId, next.serialize()) }
+
+        // Like a real AC remote, changes made while the unit is off are only stored, not transmitted.
+        if (!previous.power && !next.power) return
+
+        viewModelScope.launch {
+            val result = container.irController.sendAc(profile, previous, next)
+            if (result.isSuccess) {
+                _pulse.update { it + 1 }
+            } else {
+                // Never pretend: roll the display back to what the unit last received.
+                _ui.update { if (it.acState == next) it.copy(acState = previous) else it }
+                container.remotes.saveAcState(remoteId, previous.serialize())
+                handle(result)
+            }
+        }
+    }
+
+    /** Auto power-off. Runs inside the app (no background service), so the app must stay open. */
+    fun setOffTimer(minutes: Int?) {
+        timerJob?.cancel()
+        if (minutes == null) {
+            _ui.update { it.copy(timerRemainingSec = null) }
+            return
+        }
+        timerJob = viewModelScope.launch {
+            var remaining = minutes * 60
+            while (remaining > 0) {
+                _ui.update { it.copy(timerRemainingSec = remaining) }
+                delay(1000)
+                remaining--
+            }
+            _ui.update { it.copy(timerRemainingSec = null) }
+            updateAc { it.copy(power = false) }
+        }
+    }
+
+    // ------------------------------------------------------------------ customization
+
+    fun toggleFavorite() {
+        val remote = _ui.value.remote ?: return
+        viewModelScope.launch { container.remotes.setFavorite(remote.id, !remote.favorite) }
+    }
+
+    fun rename(name: String) {
+        viewModelScope.launch { container.remotes.rename(remoteId, name) }
+    }
+
+    fun saveLook(theme: String, scale: Float, layout: String) {
+        viewModelScope.launch { container.remotes.saveLook(remoteId, theme, scale, layout) }
+    }
+
+    fun delete(onDone: () -> Unit) {
+        viewModelScope.launch {
+            container.remotes.delete(remoteId)
+            onDone()
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun handle(result: IrSendResult) {
+        if (result.isSuccess) _pulse.update { it + 1 } else say(result.describe())
+    }
+
+    /** Debounced so holding a key on a phone without IR does not flood the screen with messages. */
+    private fun say(text: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastMessageAt < 1500) return
+        lastMessageAt = now
+        _messages.tryEmit(text)
+    }
+
+    class Factory(private val remoteId: Long, private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = RemoteViewModel(remoteId, container) as T
+    }
+}

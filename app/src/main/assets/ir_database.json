@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "notes": "Bundled reference codes. Values are protocol-native (address/command bytes, not bit-reversed). 'confidence': high = checked against several published code tables, medium = partially covered / verify on the device. Add more profiles here or import Flipper-IRDB .ir files inside the app.",
+  "profiles": [
+    {
+      "id": "samsung_tv_32",
+      "category": "TV",
+      "brand": "Samsung",
+      "name": "Samsung TV (Samsung32)",
+      "protocol": "SAMSUNG32",
+      "address": "0x07",
+      "confidence": "high",
+      "models": ["Smart TV (2010 and later)", "LED / LCD series", "QLED series", "Crystal UHD series", "Older CRT / plasma"],
+      "commands": {
+        "POWER": "0x02", "SOURCE": "0x01", "SETTINGS": "0x4B", "MUTE": "0x0F",
+        "UP": "0x60", "DOWN": "0x61", "LEFT": "0x65", "RIGHT": "0x62", "OK": "0x68",
+        "BACK": "0x58", "HOME": "0x79", "MENU": "0x1A", "EXIT": "0x2D",
+        "VOL_UP": "0x07", "VOL_DOWN": "0x0B", "CH_UP": "0x12", "CH_DOWN": "0x10",
+        "GUIDE": "0x4F", "INFO": "0x1F",
+        "NUM_0": "0x11", "NUM_1": "0x04", "NUM_2": "0x05", "NUM_3": "0x06", "NUM_4": "0x08",
+        "NUM_5": "0x09", "NUM_6": "0x0A", "NUM_7": "0x0C", "NUM_8": "0x0D", "NUM_9": "0x0E",
+        "PLAY": "0x47", "PAUSE": "0x4A", "STOP": "0x46", "REWIND": "0x45", "FORWARD": "0x48"
+      }
+    },
+    {
+      "id": "lg_tv_nec",
+      "category": "TV",
+      "brand": "LG",
+      "name": "LG TV (NEC)",
+      "protocol": "NEC",
+      "address": "0x04",
+      "confidence": "high",
+      "models": ["webOS Smart TV", "NetCast Smart TV", "LED / LCD series", "OLED series", "NanoCell series", "Older CRT / plasma"],
+      "commands": {
+        "POWER": "0x08", "SOURCE": "0x0B", "SETTINGS": "0x43", "MUTE": "0x09",
+        "UP": "0x40", "DOWN": "0x41", "LEFT": "0x07", "RIGHT": "0x06", "OK": "0x44",
+        "BACK": "0x28", "HOME": "0x7C", "MENU": "0x43", "EXIT": "0x5B",
+        "VOL_UP": "0x02", "VOL_DOWN": "0x03", "CH_UP": "0x00", "CH_DOWN": "0x01",
+        "GUIDE": "0xAB", "INFO": "0xAA",
+        "NUM_0": "0x10", "NUM_1": "0x11", "NUM_2": "0x12", "NUM_3": "0x13", "NUM_4": "0x14",
+        "NUM_5": "0x15", "NUM_6": "0x16", "NUM_7": "0x17", "NUM_8": "0x18", "NUM_9": "0x19",
+        "PLAY": "0xB0", "PAUSE": "0xBA", "STOP": "0xB1", "REWIND": "0x8F", "FORWARD": "0x8E"
+      }
+    },
+    {
+      "id": "sony_tv_sirc12",
+      "category": "TV",
+      "brand": "Sony",
+      "name": "Sony TV (SIRC 12-bit)",
+      "protocol": "SIRC",
+      "address": "0x01",
+      "bits": 12,
+      "confidence": "medium",
+      "models": ["Bravia (LCD / LED / OLED)", "Older Trinitron / CRT"],
+      "commands": {
+        "POWER": "0x15", "SOURCE": "0x25", "MUTE": "0x14",
+        "UP": "0x74", "DOWN": "0x75", "LEFT": "0x34", "RIGHT": "0x33", "OK": "0x65",
+        "BACK": "0x63", "HOME": "0x60", "MENU": "0x60",
+        "VOL_UP": "0x12", "VOL_DOWN": "0x13", "CH_UP": "0x10", "CH_DOWN": "0x11",
+        "INFO": "0x3A",
+        "NUM_1": "0x00", "NUM_2": "0x01", "NUM_3": "0x02", "NUM_4": "0x03", "NUM_5": "0x04",
+        "NUM_6": "0x05", "NUM_7": "0x06", "NUM_8": "0x07", "NUM_9": "0x08", "NUM_0": "0x09"
+      }
+    },
+    {
+      "id": "philips_tv_rc5",
+      "category": "TV",
+      "brand": "Philips",
+      "name": "Philips TV (RC5)",
+      "protocol": "RC5",
+      "address": "0x00",
+      "confidence": "medium",
+      "models": ["Older Philips CRT / LCD (RC5)"],
+      "commands": {
+        "POWER": "0x0C", "MUTE": "0x0D", "SOURCE": "0x38", "MENU": "0x52", "INFO": "0x0F",
+        "VOL_UP": "0x10", "VOL_DOWN": "0x11", "CH_UP": "0x20", "CH_DOWN": "0x21",
+        "NUM_0": "0x00", "NUM_1": "0x01", "NUM_2": "0x02", "NUM_3": "0x03", "NUM_4": "0x04",
+        "NUM_5": "0x05", "NUM_6": "0x06", "NUM_7": "0x07", "NUM_8": "0x08", "NUM_9": "0x09"
+      }
+    },
+    {
+      "id": "toshiba_tv_nec",
+      "category": "TV",
+      "brand": "Toshiba",
+      "name": "Toshiba TV (NEC) - basic keys",
+      "protocol": "NEC",
+      "address": "0x40",
+      "confidence": "medium",
+      "models": ["Toshiba CT-series remotes (basic keys only)"],
+      "commands": {
+        "POWER": "0x12", "MUTE": "0x10",
+        "VOL_UP": "0x1A", "VOL_DOWN": "0x1E", "CH_UP": "0x1B", "CH_DOWN": "0x1F"
+      }
+    },
+
+    {
+      "id": "ac_coolix_midea",
+      "category": "AC",
+      "brand": "Midea",
+      "name": "Midea air conditioner (Coolix)",
+      "protocol": "COOLIX",
+      "confidence": "medium",
+      "models": ["Midea split units with Coolix-style remote"]
+    },
+    {
+      "id": "ac_coolix_comfee",
+      "category": "AC",
+      "brand": "Comfee",
+      "name": "Comfee air conditioner (Coolix)",
+      "protocol": "COOLIX",
+      "confidence": "medium",
+      "models": ["Comfee split units with Coolix-style remote"]
+    },
+    {
+      "id": "ac_coolix_beko",
+      "category": "AC",
+      "brand": "Beko",
+      "name": "Beko air conditioner (Coolix)",
+      "protocol": "COOLIX",
+      "confidence": "medium",
+      "models": ["Beko RG57K7(B)/BGEF style remote"]
+    },
+    {
+      "id": "ac_coolix_generic",
+      "category": "AC",
+      "brand": "Generic (Coolix)",
+      "name": "Generic Coolix-compatible air conditioner",
+      "protocol": "COOLIX",
+      "confidence": "medium",
+      "models": ["Unknown brand - try this profile"]
+    },
+
+    { "id": "ac_daikin", "category": "AC", "brand": "Daikin", "name": "Daikin air conditioner", "protocol": "DAIKIN", "models": [] },
+    { "id": "ac_mitsubishi", "category": "AC", "brand": "Mitsubishi Electric", "name": "Mitsubishi Electric air conditioner", "protocol": "MITSUBISHI_AC", "models": [] },
+    { "id": "ac_samsung", "category": "AC", "brand": "Samsung", "name": "Samsung air conditioner", "protocol": "SAMSUNG_AC", "models": [] },
+    { "id": "ac_lg", "category": "AC", "brand": "LG", "name": "LG air conditioner", "protocol": "LG_AC", "models": [] },
+    { "id": "ac_panasonic", "category": "AC", "brand": "Panasonic", "name": "Panasonic air conditioner", "protocol": "PANASONIC_AC", "models": [] },
+    { "id": "ac_gree", "category": "AC", "brand": "Gree", "name": "Gree air conditioner", "protocol": "GREE", "models": [] },
+    { "id": "ac_sharp", "category": "AC", "brand": "Sharp", "name": "Sharp air conditioner", "protocol": "SHARP_AC", "models": [] },
+    { "id": "ac_hitachi", "category": "AC", "brand": "Hitachi", "name": "Hitachi air conditioner", "protocol": "HITACHI_AC", "models": [] },
+    { "id": "ac_fujitsu", "category": "AC", "brand": "Fujitsu", "name": "Fujitsu air conditioner", "protocol": "FUJITSU_AC", "models": [] },
+    { "id": "ac_toshiba", "category": "AC", "brand": "Toshiba", "name": "Toshiba air conditioner", "protocol": "TOSHIBA_AC", "models": [] }
+  ]
+}

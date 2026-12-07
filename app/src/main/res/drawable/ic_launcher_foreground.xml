@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Remote body -->
+    <path
+        android:fillColor="#202B3A"
+        android:pathData="M38,22 h32 a6,6 0 0 1 6,6 v52 a6,6 0 0 1 -6,6 h-32 a6,6 0 0 1 -6,-6 v-52 a6,6 0 0 1 6,-6 z" />
+    <!-- Body edge highlight -->
+    <path
+        android:strokeColor="#398BFF"
+        android:strokeWidth="1.2"
+        android:fillColor="#00000000"
+        android:pathData="M38,22 h32 a6,6 0 0 1 6,6 v52 a6,6 0 0 1 -6,6 h-32 a6,6 0 0 1 -6,-6 v-52 a6,6 0 0 1 6,-6 z" />
+    <!-- Power button -->
+    <path
+        android:fillColor="#E54848"
+        android:pathData="M54,33 m-4.5,0 a4.5,4.5 0 1 1 9,0 a4.5,4.5 0 1 1 -9,0" />
+    <!-- D-pad ring -->
+    <path
+        android:strokeColor="#398BFF"
+        android:strokeWidth="2"
+        android:fillColor="#111927"
+        android:pathData="M54,54 m-13,0 a13,13 0 1 1 26,0 a13,13 0 1 1 -26,0" />
+    <!-- OK button -->
+    <path
+        android:fillColor="#398BFF"
+        android:pathData="M54,54 m-5,0 a5,5 0 1 1 10,0 a5,5 0 1 1 -10,0" />
+    <!-- IR waves -->
+    <path
+        android:strokeColor="#398BFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M46,16 a11,11 0 0 1 16,0" />
+    <path
+        android:strokeColor="#398BFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M42,12 a17,17 0 0 1 24,0" />
+    <!-- Lower buttons -->
+    <path
+        android:fillColor="#2C3A4E"
+        android:pathData="M42,76 h10 a2,2 0 0 1 2,2 v2 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-2 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#2C3A4E"
+        android:pathData="M58,76 h10 a2,2 0 0 1 2,2 v2 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-2 a2,2 0 0 1 2,-2 z" />
+</vector>
