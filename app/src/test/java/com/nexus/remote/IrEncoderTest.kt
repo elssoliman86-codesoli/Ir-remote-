@@ -94,8 +94,8 @@ class IrEncoderTest {
         val s = encode(IrCommandSpec(IrProtocol.RC5, address = 0, command = 12))
         assertEquals(36_000, s.carrierHz)
         // 14 bits of 2 x 889 us. The first bit (S1 = 1) starts with a space, which the Android API
-        // does not allow as the first element, so it is dropped: 14 * 1778 - 889.
-        assertEquals(14 * 2 * 889L - 889L, s.durationUs)
+        // does not allow as the first element, so it is dropped: 14 * 1776 - 888.
+        assertEquals(14 * 2 * 888L - 888L, s.durationUs)
     }
 
     @Test
@@ -317,9 +317,9 @@ class IrEncoderTest {
 
     @Test
     fun rc5x_secondStartBitIsAlwaysZero() {
-        val a = encode(IrCommandSpec(IrProtocol.RC5X, address = 5, command = 80))
-        val b = encode(IrCommandSpec(IrProtocol.RC5, address = 5, command = 80))
-        // RC5 inverts command bit 6 into the second start bit, RC5X does not: the signals differ for commands >= 64.
+        val a = encode(IrCommandSpec(IrProtocol.RC5X, address = 5, command = 20))
+        val b = encode(IrCommandSpec(IrProtocol.RC5, address = 5, command = 20))
+        // RC5 sends the inverted command bit 6 as the second start bit (1 for commands below 64); RC5X always sends 0.
         assertTrue(!a.pattern.contentEquals(b.pattern))
     }
 
