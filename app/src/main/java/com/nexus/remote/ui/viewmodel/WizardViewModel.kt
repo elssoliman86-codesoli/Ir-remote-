@@ -36,6 +36,9 @@ data class WizardUiState(
     /** Compatible profiles to test, best first. */
     val candidates: List<IrProfile> = emptyList(),
     val candidateIndex: Int = 0,
+    /** Profiles with the same power code as the current candidate: remotes of the same brand that differ in other keys. */
+    val variants: List<IrProfile> = emptyList(),
+    val variantIndex: Int = 0,
     /** True when the user does not know the brand and every code family is tried one by one. */
     val scanMode: Boolean = false,
     val exhausted: Boolean = false,
@@ -47,7 +50,8 @@ data class WizardUiState(
     val importMessage: String? = null,
     val importing: Boolean = false
 ) {
-    val current: IrProfile? get() = candidates.getOrNull(candidateIndex)
+    val current: IrProfile? get() = variants.getOrNull(variantIndex) ?: candidates.getOrNull(candidateIndex)
+    val hasMoreVariants: Boolean get() = variantIndex < variants.lastIndex
     val hasMoreCandidates: Boolean get() = candidateIndex < candidates.lastIndex
 
     /** Models known for the chosen brand. */
@@ -87,34 +91,44 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setBrandQuery(q: String) = _ui.update { it.copy(brandQuery = q) }
 
-    /** Every code family of the category, one per distinct power code, most widespread first. */
+    /** One entry per distinct power code, most widespread first (how many source remotes use that code in total). */
     private fun scanList(profiles: List<IrProfile>, skip: Set<String> = emptySet()): List<IrProfile> =
         profiles.asSequence()
             .filter { it.isSupported && it.signature !in skip }
-            .distinctBy { it.signature }
-            .sortedByDescending { it.popularity }
-            .toList()
+            .groupBy { it.signature }
+            .values
+            .sortedByDescending { group -> group.sumOf { it.popularity } }
+            .map { group -> group.maxByOrNull { it.popularity }!! }
+
+    private fun WizardUiState.select(candidates: List<IrProfile>, index: Int, model: String? = null): WizardUiState {
+        val candidate = candidates.getOrNull(index)
+        val variants = if (candidate == null) emptyList() else {
+            profiles.asSequence()
+                .filter { it.isSupported && it.signature == candidate.signature }
+                .sortedWith(
+                    compareByDescending<IrProfile> { it.id == candidate.id }
+                        .thenByDescending { model != null && model in it.models }
+                        .thenByDescending { it.brand.equals(candidate.brand, true) }
+                        .thenByDescending { it.popularity }
+                )
+                .toList()
+        }
+        return copy(candidates = candidates, candidateIndex = index, variants = variants, variantIndex = 0, testSent = false, lastResult = null, exhausted = false)
+    }
 
     fun chooseBrand(brand: String) {
         _ui.update { state ->
-            val own = state.profiles.filter { it.brand.equals(brand, true) && it.isSupported }
-                .sortedByDescending { it.popularity }
+            val own = scanList(state.profiles.filter { it.brand.equals(brand, true) })
             // After the manufacturer's own codes, keep going with every other family so a rebadged device still works.
             val rest = scanList(state.profiles, own.map { it.signature }.toSet())
-            state.copy(
-                brand = brand, candidates = own + rest, candidateIndex = 0, scanMode = false,
-                exhausted = false, step = WizardStep.MODEL, model = null
-            )
+            state.select(own + rest, 0).copy(brand = brand, scanMode = false, step = WizardStep.MODEL, model = null)
         }
     }
 
     /** "I don't know the brand": test every code family, most common first. */
     fun startScan() {
         _ui.update { state ->
-            state.copy(
-                brand = null, model = null, candidates = scanList(state.profiles), candidateIndex = 0, scanMode = true,
-                exhausted = false, step = WizardStep.TEST, testSent = false, lastResult = null
-            )
+            state.select(scanList(state.profiles), 0).copy(brand = null, model = null, scanMode = true, step = WizardStep.TEST)
         }
         sendTest()
     }
@@ -122,9 +136,11 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
     fun chooseModel(model: String?) {
         _ui.update { state ->
             val brand = state.brand
-            val ordered = if (model == null || brand == null) state.candidates else
-                state.candidates.sortedBy { if (it.brand.equals(brand, true) && model in it.models) 0 else 1 }
-            state.copy(model = model, candidates = ordered, candidateIndex = 0, step = WizardStep.TEST, testSent = false, lastResult = null)
+            val ordered = if (model == null || brand == null) state.candidates else {
+                val hits = state.profiles.filter { it.brand.equals(brand, true) && model in it.models }.map { it.signature }.toSet()
+                state.candidates.sortedBy { if (it.signature in hits) 0 else 1 }
+            }
+            state.select(ordered, 0, model).copy(model = model, step = WizardStep.TEST)
         }
     }
 
@@ -165,8 +181,13 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
             _ui.update { it.copy(exhausted = true) }
             return
         }
-        _ui.update { it.copy(candidateIndex = it.candidateIndex + 1, testSent = false, lastResult = null) }
+        _ui.update { it.select(it.candidates, it.candidateIndex + 1, it.model) }
         sendTest()
+    }
+
+    /** The power code works but other keys (arrows...) do not: try the next remote of the same brand with that power code. */
+    fun nextVariant() {
+        _ui.update { if (it.hasMoreVariants) it.copy(variantIndex = it.variantIndex + 1, lastResult = null) else it }
     }
 
     fun deviceResponded() {
@@ -218,17 +239,14 @@ class WizardViewModel(private val container: AppContainer) : ViewModel() {
             when (val outcome = container.profiles.importFlipperFile(text, category, brand, "")) {
                 is ImportOutcome.Failure -> _ui.update { it.copy(importing = false, importMessage = outcome.message) }
                 is ImportOutcome.Success -> _ui.update { state ->
-                    state.copy(
+                    state.select(listOf(outcome.profile), 0).copy(
                         importing = false,
                         importMessage = "Imported ${outcome.imported} buttons" +
                             (if (outcome.unsupportedProtocols.isNotEmpty()) ". Skipped unsupported protocols: ${outcome.unsupportedProtocols.joinToString()}" else "") + ".",
                         brand = outcome.profile.brand,
-                        candidates = listOf(outcome.profile),
-                        candidateIndex = 0,
+                        variants = listOf(outcome.profile),
                         scanMode = false,
-                        step = WizardStep.TEST,
-                        testSent = false,
-                        lastResult = null
+                        step = WizardStep.TEST
                     )
                 }
             }

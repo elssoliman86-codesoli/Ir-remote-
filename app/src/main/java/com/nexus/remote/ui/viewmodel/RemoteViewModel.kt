@@ -62,7 +62,8 @@ class RemoteViewModel(
                     return@collect
                 }
                 val known = _ui.value.profile
-                val profile = if (known != null && known.id == entity.profileId) known else container.profiles.find(entity.profileId)
+                var profile = if (known != null && known.id == entity.profileId) known else container.profiles.find(entity.profileId)
+                if (profile == null) profile = repairMissingProfile(entity)
                 _ui.update {
                     it.copy(
                         loading = false,
@@ -78,6 +79,21 @@ class RemoteViewModel(
         viewModelScope.launch { container.remotes.markUsed(remoteId) }
     }
 
+    /**
+     * The code database was rebuilt since this remote was saved and its profile id no longer exists:
+     * pick the closest profile (same category and brand, same model if known) instead of showing an error.
+     */
+    private suspend fun repairMissingProfile(entity: RemoteEntity): IrProfile? {
+        val category = com.nexus.remote.domain.DeviceCategory.fromDbId(entity.category)
+        val sameBrand = container.profiles.bundled(category).filter { it.isSupported && it.brand.equals(entity.brand, true) }
+        val pick = sameBrand.firstOrNull { entity.model.isNotBlank() && entity.model in it.models }
+            ?: sameBrand.maxByOrNull { it.popularity }
+            ?: return null
+        container.remotes.setProfile(remoteId, pick.id)
+        say("This remote was moved to the updated code database. If some keys do nothing, use the swap button to try another key set.")
+        return pick
+    }
+
     private val _families = MutableStateFlow<List<IrProfile>>(emptyList())
 
     /** Other code families for this device type: the same brand first, then every other family by popularity. */
@@ -88,8 +104,11 @@ class RemoteViewModel(
         if (current.source != com.nexus.remote.domain.ProfileSource.BUNDLED) return
         viewModelScope.launch {
             val all = container.profiles.bundled(current.category).filter { it.isSupported }
+            // Same power code first (same device, different key layout), then the same brand, then everything else.
             val sorted = all.sortedWith(
-                compareByDescending<IrProfile> { it.brand.equals(current.brand, true) }.thenByDescending { it.popularity }
+                compareByDescending<IrProfile> { it.signature == current.signature }
+                    .thenByDescending { it.brand.equals(current.brand, true) }
+                    .thenByDescending { it.popularity }
             )
             _families.value = sorted
         }

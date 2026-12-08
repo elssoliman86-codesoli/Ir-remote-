@@ -38,6 +38,14 @@ fun CategoryIcon(
                 DeviceCategory.AUDIO -> drawAudio(tint, accent)
                 DeviceCategory.DVD -> drawDvd(tint, accent)
                 DeviceCategory.FAN -> drawFan(tint, accent)
+                DeviceCategory.SOUNDBAR -> drawSoundbar(tint, accent)
+                DeviceCategory.CONSOLE -> drawConsole(tint, accent)
+                DeviceCategory.AIR -> drawAir(tint, accent)
+                DeviceCategory.LIGHT -> drawLight(tint, accent)
+                DeviceCategory.DISPLAY -> drawDisplay(tint, accent)
+                DeviceCategory.CAMERA -> drawCamera(tint, accent)
+                DeviceCategory.COMPUTER -> drawComputer(tint, accent)
+                DeviceCategory.CLEANER -> drawCleaner(tint, accent)
                 DeviceCategory.OTHER -> drawOther(tint, accent)
             }
         }
@@ -126,4 +134,64 @@ private fun DrawScope.drawOther(tint: Color, accent: Color) {
             drawCircle(if ((i + j) % 2 == 0) tint else accent, 6f, Offset(x, y))
         }
     }
+}
+
+private fun DrawScope.drawSoundbar(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(5f, 36f), Size(90f, 28f), CornerRadius(10f), style = line(tint))
+    for (x in listOf(22f, 38f, 62f, 78f)) drawCircle(accent.copy(alpha = 0.85f), 4.5f, Offset(x, 50f))
+    drawCircle(tint, 3.5f, Offset(50f, 50f))
+}
+
+private fun DrawScope.drawConsole(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(8f, 30f), Size(84f, 42f), CornerRadius(20f), style = line(tint))
+    drawLine(tint, Offset(26f, 44f), Offset(26f, 58f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(19f, 51f), Offset(33f, 51f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawCircle(accent, 4f, Offset(70f, 44f))
+    drawCircle(tint, 4f, Offset(79f, 53f))
+    drawCircle(tint, 4f, Offset(61f, 53f))
+}
+
+private fun DrawScope.drawAir(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(26f, 8f), Size(48f, 84f), CornerRadius(12f), style = line(tint))
+    for (y in listOf(26f, 38f, 50f)) drawLine(accent, Offset(36f, y), Offset(64f, y), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawCircle(tint, 5f, Offset(50f, 74f))
+}
+
+private fun DrawScope.drawLight(tint: Color, accent: Color) {
+    drawCircle(tint, 24f, Offset(50f, 40f), style = line(tint))
+    drawCircle(accent.copy(alpha = 0.35f), 16f, Offset(50f, 40f))
+    drawLine(tint, Offset(40f, 72f), Offset(60f, 72f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(43f, 82f), Offset(57f, 82f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(50f, 6f), Offset(50f, 0f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(14f, 40f), Offset(6f, 40f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(94f, 40f), Offset(86f, 40f), strokeWidth = 4f, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawDisplay(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(10f, 16f), Size(80f, 52f), CornerRadius(6f), style = line(tint))
+    drawLine(tint, Offset(50f, 70f), Offset(50f, 82f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(30f, 86f), Offset(70f, 86f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(22f, 56f), Offset(46f, 56f), strokeWidth = 4f, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawCamera(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(8f, 28f), Size(84f, 54f), CornerRadius(10f), style = line(tint))
+    drawCircle(tint, 16f, Offset(50f, 55f), style = line(tint))
+    drawCircle(accent, 7f, Offset(50f, 55f))
+    drawRoundRect(tint, Offset(34f, 16f), Size(32f, 12f), CornerRadius(4f), style = line(tint))
+}
+
+private fun DrawScope.drawComputer(tint: Color, accent: Color) {
+    drawRoundRect(tint, Offset(18f, 18f), Size(64f, 42f), CornerRadius(5f), style = line(tint))
+    drawLine(tint, Offset(6f, 74f), Offset(94f, 74f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(30f, 38f), Offset(54f, 38f), strokeWidth = 4f, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawCleaner(tint: Color, accent: Color) {
+    drawCircle(tint, 38f, Offset(50f, 50f), style = line(tint))
+    drawCircle(accent, 9f, Offset(50f, 50f))
+    drawArc(
+        color = accent, startAngle = 210f, sweepAngle = 60f, useCenter = false,
+        topLeft = Offset(24f, 24f), size = Size(52f, 52f), style = Stroke(width = 4f, cap = StrokeCap.Round)
+    )
 }

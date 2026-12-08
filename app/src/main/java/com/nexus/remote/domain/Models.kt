@@ -6,16 +6,24 @@ import com.nexus.remote.ir.protocol.CoolixEncoder
 import com.nexus.remote.ir.protocol.IrCommandSpec
 import com.nexus.remote.ir.protocol.TableAcEncoder
 
-enum class DeviceCategory(val dbId: String, val label: String) {
-    TV("TV", "TV"),
-    AC("AC", "Air Conditioner"),
-    SATELLITE("SATELLITE", "Satellite Receiver"),
-    TV_BOX("TV_BOX", "Android TV Box"),
-    PROJECTOR("PROJECTOR", "Projector"),
-    AUDIO("AUDIO", "Audio System"),
-    DVD("DVD", "DVD Player"),
-    FAN("FAN", "Fan"),
-    OTHER("OTHER", "Other Devices");
+enum class DeviceCategory(val dbId: String, val label: String, val hint: String) {
+    TV("TV", "TV", "Smart TV, LED, LCD"),
+    AC("AC", "Air Conditioner", "Split, window, portable"),
+    SATELLITE("SATELLITE", "Satellite / Cable Box", "Receiver, set-top box, DVB-T"),
+    TV_BOX("TV_BOX", "Android TV Box", "Streamers, Apple TV, Roku"),
+    PROJECTOR("PROJECTOR", "Projector", "Home and office"),
+    SOUNDBAR("SOUNDBAR", "Soundbar", "Soundbars, home theater"),
+    AUDIO("AUDIO", "Audio / AV Receiver", "Receivers, speakers, CD, car"),
+    DVD("DVD", "DVD / Blu-ray / VCR", "Disc and tape players"),
+    CONSOLE("CONSOLE", "Game Console", "Console media remotes"),
+    FAN("FAN", "Fan", "Stand, ceiling, tower"),
+    AIR("AIR", "Heater / Air Purifier", "Heaters, humidifiers, purifiers"),
+    LIGHT("LIGHT", "LED / Lights", "LED strips, bulbs, dimmers"),
+    DISPLAY("DISPLAY", "Monitor / Display", "Monitors, signage, frames"),
+    CAMERA("CAMERA", "Camera / CCTV", "Cameras, DVRs"),
+    COMPUTER("COMPUTER", "Computer / KVM", "PCs, KVM, converters"),
+    CLEANER("CLEANER", "Vacuum / Cleaner", "Robot vacuum, window cleaner"),
+    OTHER("OTHER", "Other Devices", "Anything else");
 
     companion object {
         fun fromDbId(id: String?): DeviceCategory =

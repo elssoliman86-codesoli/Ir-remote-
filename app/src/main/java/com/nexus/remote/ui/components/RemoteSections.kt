@@ -468,6 +468,10 @@ fun layoutUsed(category: DeviceCategory): Set<ButtonId> = when (category) {
         ButtonId.EJECT, ButtonId.TITLE, ButtonId.MENU, ButtonId.POWER, ButtonId.BACK, ButtonId.INFO, ButtonId.SETTINGS,
         ButtonId.PREV, ButtonId.NEXT, ButtonId.SUBTITLE, ButtonId.AUDIO_TRACK, ButtonId.VOL_UP, ButtonId.VOL_DOWN
     )
+    DeviceCategory.SOUNDBAR -> layoutUsed(DeviceCategory.AUDIO)
+    DeviceCategory.CONSOLE -> layoutUsed(DeviceCategory.TV_BOX)
+    DeviceCategory.DISPLAY -> layoutUsed(DeviceCategory.TV)
+    DeviceCategory.AIR -> layoutUsed(DeviceCategory.FAN)
     DeviceCategory.AUDIO -> NAV_KEYS + NUM_KEYS + setOf(
         ButtonId.POWER, ButtonId.SOURCE, ButtonId.MUTE, ButtonId.EQ, ButtonId.VOL_UP, ButtonId.VOL_DOWN,
         ButtonId.BASS_UP, ButtonId.BASS_DOWN, ButtonId.SURROUND, ButtonId.TREBLE_UP, ButtonId.TREBLE_DOWN,
@@ -481,12 +485,19 @@ fun layoutUsed(category: DeviceCategory): Set<ButtonId> = when (category) {
     else -> emptySet()
 }
 
+/** Categories with a hand-designed layout; the rest (lights, cameras, computers, cleaners, other) list their own buttons. */
+private val DEDICATED_LAYOUTS = setOf(
+    DeviceCategory.TV, DeviceCategory.SATELLITE, DeviceCategory.TV_BOX, DeviceCategory.PROJECTOR, DeviceCategory.DVD,
+    DeviceCategory.AUDIO, DeviceCategory.SOUNDBAR, DeviceCategory.FAN, DeviceCategory.AIR, DeviceCategory.CONSOLE,
+    DeviceCategory.DISPLAY
+)
+
 /** Picks the dedicated layout for a profile's device category. */
 @Composable
 fun RemoteLayoutFor(profile: IrProfile, layout: String) {
     val compact = layout == "COMPACT"
     val dedicated = profile.source != ProfileSource.CUSTOM && !profile.isAc &&
-        profile.category != DeviceCategory.OTHER
+        profile.category in DEDICATED_LAYOUTS
     if (!dedicated) {
         GenericLayout(profile)
         return
@@ -497,8 +508,10 @@ fun RemoteLayoutFor(profile: IrProfile, layout: String) {
         DeviceCategory.TV_BOX -> TvBoxLayout(compact)
         DeviceCategory.PROJECTOR -> ProjectorLayout(compact)
         DeviceCategory.DVD -> DvdLayout(compact)
-        DeviceCategory.AUDIO -> AudioLayout(compact)
-        DeviceCategory.FAN -> FanLayout()
+        DeviceCategory.AUDIO, DeviceCategory.SOUNDBAR -> AudioLayout(compact)
+        DeviceCategory.FAN, DeviceCategory.AIR -> FanLayout()
+        DeviceCategory.CONSOLE -> TvBoxLayout(compact)
+        DeviceCategory.DISPLAY -> TvLayout(compact)
         else -> GenericLayout(profile)
     }
     MoreButtons(profile, layoutUsed(profile.category))

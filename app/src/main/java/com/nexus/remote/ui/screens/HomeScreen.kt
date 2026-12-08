@@ -97,6 +97,7 @@ fun HomeScreen(
             }
         }
         item { IrStatusChip(ui.hardware, onClick = { vm.refreshHardware() }) }
+        item { AddRemoteButton { onAddRemote(null) } }
         item {
             OutlinedTextField(
                 value = ui.query,
@@ -136,13 +137,10 @@ fun HomeScreen(
             if (ui.loaded && ui.remotes.isEmpty()) {
                 item { EmptyHint { onAddRemote(null) } }
             } else if (ui.remotes.isNotEmpty()) {
-                item { Header("All remotes") }
-                item { RemoteRow(ui.remotes, onOpenRemote) }
+                item { Header("My devices") }
+                items(ui.remotes, key = { "all-${it.id}" }) { RemoteTile(it, onOpenRemote, Modifier.fillMaxWidth().height(92.dp)) }
             }
-            item { Header("Add a device") }
-            item { CategoryGrid(onPick = { onAddRemote(it) }) }
             item {
-                AddRemoteButton { onAddRemote(null) }
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.material3.OutlinedButton(onClick = onCustom, modifier = Modifier.fillMaxWidth()) {
                     Text("Create a custom remote from known codes")
@@ -187,38 +185,6 @@ private fun RemoteTile(remote: RemoteEntity, onOpen: (Long) -> Unit, modifier: M
 }
 
 @Composable
-private fun CategoryGrid(onPick: (DeviceCategory) -> Unit) {
-    val categories = DeviceCategory.values().toList()
-    // Fixed 3 columns; the grid sits inside a LazyColumn item so it gets an explicit height.
-    val rows = (categories.size + 2) / 3
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = Modifier.fillMaxWidth().height((rows * 124).dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        userScrollEnabled = false
-    ) {
-        items(categories) { cat ->
-            Column(
-                modifier = Modifier
-                    .aspectRatio(0.88f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.verticalGradient(listOf(NexusColors.KeyTop, NexusColors.KeyBottom)))
-                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
-                    .clickable { onPick(cat) }
-                    .padding(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CategoryIcon(cat, Modifier.size(50.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(cat.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
-            }
-        }
-    }
-}
-
-@Composable
 private fun AddRemoteButton(onClick: () -> Unit) {
     Row(
         Modifier
@@ -232,7 +198,7 @@ private fun AddRemoteButton(onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.Add, null, tint = Color.White)
         Spacer(Modifier.width(8.dp))
-        Text("Add new remote", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Add new device", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
@@ -248,7 +214,7 @@ private fun EmptyHint(onAdd: () -> Unit) {
     ) {
         Text("No remotes yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Pick a device type below. The setup wizard sends real test signals from your phone's IR blaster until your device reacts.",
+            "Tap Add new device and pick the type. The setup wizard sends real test signals from your phone's IR blaster until your device reacts.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text("Start setup", color = NexusColors.Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onAdd).padding(vertical = 6.dp))

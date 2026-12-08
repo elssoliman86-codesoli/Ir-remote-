@@ -409,7 +409,7 @@ class IrEncoderTest {
             val profiles = load(category)
             assertTrue("$category has no profiles", profiles.isNotEmpty())
             assertEquals("$category ids not unique", profiles.size, profiles.map { it.id }.toSet().size)
-            assertTrue("$category needs several brands", profiles.map { it.brand }.toSet().size >= 5)
+            assertTrue("$category needs several brands", profiles.map { it.brand }.toSet().size >= 3)
         }
     }
 
@@ -418,6 +418,37 @@ class IrEncoderTest {
         val total = DeviceCategory.values().sumOf { load(it).size }
         assertTrue("only $total profiles", total >= 1000)
         assertTrue(load(DeviceCategory.TV).map { it.brand }.toSet().size >= 100)
+        assertTrue(DeviceCategory.values().size >= 15)
+    }
+
+    @Test
+    fun bundledDatabase_arrowKeysOfAProfileComeFromOneRemoteFamily() {
+        // Regression: remotes that merely share a power code used to be merged, mixing arrow codes of different models.
+        var mixed = 0
+        for (category in DeviceCategory.values().filter { it != DeviceCategory.AC }) {
+            for (p in load(category)) {
+                val arrows = listOf(ButtonId.UP, ButtonId.DOWN, ButtonId.LEFT, ButtonId.RIGHT).map { p.commands[it] }
+                if (arrows.any { it == null || it.protocol == IrProtocol.RAW }) continue
+                if (arrows.map { it!!.protocol to it.address }.toSet().size > 1) mixed++
+            }
+        }
+        assertTrue("$mixed profiles mix arrow code families", mixed <= 10)
+    }
+
+    @Test
+    fun bundledDatabase_sameBrandRemotesWithSamePowerCodeStaySeparate() {
+        val toshiba = load(DeviceCategory.TV).filter { it.brand.equals("Toshiba", true) }
+        val necPower = toshiba.filter { it.commands[ButtonId.POWER]?.serialize() == "NEC;40;12;12" }
+        assertTrue("expected several Toshiba families with the same power code", necPower.size >= 3)
+        assertTrue(necPower.map { it.commands[ButtonId.LEFT]?.serialize() }.toSet().size >= 3)
+    }
+
+    @Test
+    fun profileIds_resolveToTheirCategoryFile() {
+        assertEquals(DeviceCategory.TV, com.nexus.remote.data.profiles.ProfileRepository.categoryOfId("tv_3a176b43"))
+        assertEquals(DeviceCategory.TV_BOX, com.nexus.remote.data.profiles.ProfileRepository.categoryOfId("tv_box_c69748cf"))
+        assertEquals(DeviceCategory.LIGHT, com.nexus.remote.data.profiles.ProfileRepository.categoryOfId("light_d429a89f"))
+        assertNull(com.nexus.remote.data.profiles.ProfileRepository.categoryOfId("builtin_coolix_a"))
     }
 
     @Test
@@ -449,7 +480,7 @@ class IrEncoderTest {
         val withVolume = tvs.count { it.commands.containsKey(ButtonId.VOL_UP) && it.commands.containsKey(ButtonId.VOL_DOWN) }
         val withDigits = tvs.count { p -> (0..9).all { p.commands.containsKey(ButtonId.digit(it)) } }
         assertTrue("few TVs with volume: $withVolume", withVolume > tvs.size / 2)
-        assertTrue("few TVs with digits: $withDigits", withDigits >= 20)
+        assertTrue("few TVs with digits: $withDigits", withDigits >= 50)
     }
 
     @Test

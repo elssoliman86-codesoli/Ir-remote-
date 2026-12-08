@@ -4,31 +4,37 @@ Builds the bundled offline IR code database from a checkout of Flipper-IRDB (CC0
     git clone --depth 1 https://github.com/Lucaslhm/Flipper-IRDB.git /tmp/irdb
     python3 tools/build_ir_db.py /tmp/irdb app/src/main/assets/db
 
-Output: one text file per device category (TV, AC, SATELLITE, TV_BOX, PROJECTOR, AUDIO, DVD, FAN, OTHER).
+Output: one text file per device category (see SOURCES).
 Line format (tab separated):
     P  id  brand  models(|-separated)  count      start of a profile (count = how many source remotes share this code family)
     C  BUTTON_ID  spec                             a button the app knows (see ButtonId.kt)
     X  Label  spec                                 any other button, shown by its original name
     spec = PROTOCOL;addressHex;commandHex;bits     or   RAW;carrierHz;t1 t2 t3 ...
 """
+import hashlib
 import os
 import re
 import sys
 from collections import defaultdict, OrderedDict
 
 SOURCES = OrderedDict([
-    ("TV", ["TVs", "Universal_TV_Remotes", "Monitors", "Digital_Signs"]),
+    ("TV", ["TVs", "Universal_TV_Remotes"]),
     ("AC", ["ACs"]),
     ("SATELLITE", ["Cable_Boxes", "DVB-T", "TV_Tuner"]),
-    ("TV_BOX", ["Streaming_Devices", "Multimedia", "Consoles"]),
+    ("TV_BOX", ["Streaming_Devices", "Multimedia"]),
     ("PROJECTOR", ["Projectors"]),
-    ("AUDIO", ["SoundBars", "Audio_and_Video_Receivers", "Speakers", "CD_Players", "Head_Units", "MiniDisc"]),
+    ("AUDIO", ["Audio_and_Video_Receivers", "Speakers", "CD_Players", "Head_Units", "MiniDisc", "Car_Multimedia"]),
+    ("SOUNDBAR", ["SoundBars"]),
     ("DVD", ["DVD_Players", "Blu-Ray", "VCR", "Laserdisc"]),
-    ("FAN", ["Fans", "Heaters", "Air_Purifiers", "Humidifiers", "Dust_Collectors"]),
-    ("OTHER", ["Miscellaneous", "LED_Lighting", "Cameras", "Converters", "Picture_Frames", "Fireplaces",
-               "Clocks", "Bidet", "Vacuum_Cleaners", "Whiteboards", "Toys", "Touchscreen_Displays",
-               "Videoconferencing", "Computers", "KVM", "KVMs", "SuperSonic", "Window_cleaners",
-               "Handicap_Ceiling_Lifts", "CCTV", "Car_Multimedia"]),
+    ("FAN", ["Fans"]),
+    ("AIR", ["Heaters", "Air_Purifiers", "Humidifiers", "Dust_Collectors", "Fireplaces"]),
+    ("LIGHT", ["LED_Lighting"]),
+    ("CONSOLE", ["Consoles"]),
+    ("CAMERA", ["Cameras", "CCTV"]),
+    ("DISPLAY", ["Monitors", "Digital_Signs", "Touchscreen_Displays", "Picture_Frames", "Videoconferencing", "Whiteboards"]),
+    ("COMPUTER", ["Computers", "KVM", "KVMs", "Converters"]),
+    ("CLEANER", ["Vacuum_Cleaners", "Window_cleaners"]),
+    ("OTHER", ["Miscellaneous", "Clocks", "Bidet", "Toys", "SuperSonic", "Handicap_Ceiling_Lifts"]),
 ])
 
 MAX_RAW_TIMINGS = 700
@@ -66,13 +72,13 @@ reg("POWER_OFF", "poweroff", "off", "pwroff")
 reg("MUTE", "mute", "mut", "volmute", "muting")
 reg("VOL_UP", "volup", "volumeup", "vol+", "volplus", "volumeplus", "vup", "volumeinc", "+volume", "volmore", "volumemore")
 reg("VOL_DOWN", "voldn", "voldown", "volumedown", "vol-", "volminus", "volumeminus", "vdown", "volumedec", "voldwn", "-volume", "volless", "volumeless")
-reg("CH_UP", "chnext", "chup", "channelup", "ch+", "chplus", "chnxt", "channelnext", "chanup", "progup", "pageup")
-reg("CH_DOWN", "chprev", "chdown", "chdn", "channeldown", "ch-", "chminus", "chprv", "channelprev", "chandown", "progdown", "pagedown", "chdwn")
-reg("OK", "ok", "enter", "select", "center")
-reg("UP", "up", "navup")
-reg("DOWN", "down", "navdown")
-reg("LEFT", "left", "navleft")
-reg("RIGHT", "right", "navright")
+reg("CH_UP", "chnext", "chup", "channelup", "ch+", "chplus", "chnxt", "channelnext", "chanup", "progup", "pageup", "p+", "chan+", "pup")
+reg("CH_DOWN", "chprev", "chdown", "chdn", "channeldown", "ch-", "chminus", "chprv", "channelprev", "chandown", "progdown", "pagedown", "chdwn", "p-", "chan-", "pdown")
+reg("OK", "ok", "enter", "select", "center", "okselect", "navok", "dpadok", "dpadcenter", "enterok", "okenter")
+reg("UP", "up", "navup", "uparrow", "arrowup", "cursorup", "dpadup", "navigateup", "menuup", "cursup")
+reg("DOWN", "down", "navdown", "downarrow", "arrowdown", "cursordown", "dpaddown", "navigatedown", "menudown", "cursdown")
+reg("LEFT", "left", "navleft", "leftarrow", "arrowleft", "cursorleft", "dpadleft", "navigateleft", "menuleft", "cursleft")
+reg("RIGHT", "right", "navright", "rightarrow", "arrowright", "cursorright", "dpadright", "navigateright", "menuright", "cursright")
 reg("BACK", "back", "return", "ret", "esc")
 reg("HOME", "home")
 reg("MENU", "menu")
@@ -96,7 +102,7 @@ reg("YELLOW", "yellow")
 reg("BLUE", "blue")
 reg("FAV", "fav", "favorite", "favourite")
 reg("TEXT", "text", "ttx", "teletext", "txt")
-reg("SUBTITLE", "subtitle", "sub", "subtitles")
+reg("SUBTITLE", "subtitle", "sub", "subtitles", "cc", "closedcaption", "sttl")
 reg("AUDIO_TRACK", "audio", "audiotrack", "lang", "language")
 reg("TITLE", "title", "topmenu")
 reg("ZOOM_IN", "zoomin", "zoom+", "zoom", "dzoom+", "+dzoom", "zoomup")
@@ -246,6 +252,22 @@ def clean_model(stem, brand):
     return s or stem.replace("_", " ")
 
 
+def compatible(profile, cmds, extras):
+    """True when merging a remote into the profile cannot put a wrong code on any button."""
+    used = {}
+    for k, v in profile["cmds"].items():
+        used.setdefault(v, k)
+    for k, v in cmds.items():
+        if k in profile["cmds"] and profile["cmds"][k] != v:
+            return False
+        if v in used and used[v] != k:
+            return False
+    for k, v in extras.items():
+        if k in profile["extras"] and profile["extras"][k] != v:
+            return False
+    return True
+
+
 def build_category(root, category, dirs):
     brands = defaultdict(list)  # brand -> list of (model, commands, extras)
     for d in dirs:
@@ -267,50 +289,43 @@ def build_category(root, category, dirs):
                 brands[brand].append((clean_model(os.path.splitext(f)[0], brand), parsed[0], parsed[1]))
 
     out = []
-    pid = 0
     for brand in sorted(brands, key=str.lower):
         entries = brands[brand]
-        # group by power-like signature
-        groups = OrderedDict()
-        for model, cmds, extras in entries:
+        # Each source remote becomes (or joins) a profile. Two remotes are merged only when they agree on every
+        # button they both have and never use one code for two different buttons. Remotes that merely share a
+        # power code (very common) stay separate, otherwise arrows from one model end up mixed with another.
+        profiles = []  # each: dict(cmds, extras, models, key)
+        for model, cmds, extras in sorted(entries, key=lambda e: -(len(e[1]) + len(e[2]))):
             key = cmds.get("POWER") or cmds.get("POWER_ON") or next(iter(cmds.values()), None) or next(iter(extras.values()))
-            groups.setdefault(key, []).append((model, cmds, extras))
-        # family pools to back-fill missing buttons (same protocol + address)
-        pools = defaultdict(list)
-        for model, cmds, extras in entries:
-            for spec in list(cmds.values())[:1] + list(extras.values())[:1]:
-                fam = family(spec)
-                if fam:
-                    pools[fam].append((cmds, extras))
-        ranked = sorted(groups.items(), key=lambda kv: (-len(kv[1]), -max(len(m[1]) + len(m[2]) for m in kv[1])))
-        for key, members in ranked:
-            members.sort(key=lambda m: -(len(m[1]) + len(m[2])))
-            cmds = OrderedDict(members[0][1])
-            extras = OrderedDict(members[0][2])
-            for _, c2, x2 in members[1:]:
-                for k, v in c2.items():
-                    cmds.setdefault(k, v)
-                for k, v in x2.items():
-                    if k not in extras:
-                        extras[k] = v
-            fam = family(key)
-            if fam:
-                for c2, x2 in pools[fam]:
-                    for k, v in c2.items():
-                        if k not in cmds and family(v) == fam:
-                            cmds[k] = v
-                    for k, v in x2.items():
-                        if k not in extras and family(v) == fam:
-                            extras[k] = v
+            target = None
+            for p in profiles:
+                if p["key"] == key and compatible(p, cmds, extras):
+                    target = p
+                    break
+            if target is None:
+                profiles.append({"cmds": OrderedDict(cmds), "extras": OrderedDict(extras), "models": [model], "key": key,
+                                 "stem": model})
+            else:
+                for k, v in cmds.items():
+                    target["cmds"].setdefault(k, v)
+                for k, v in extras.items():
+                    target["extras"].setdefault(k, v)
+                target["models"].append(model)
+        profiles.sort(key=lambda p: (-len(p["models"]), -(len(p["cmds"]) + len(p["extras"]))))
+        for p in profiles:
+            cmds, extras = p["cmds"], p["extras"]
             if category != "AC" and len(extras) > 40:
                 extras = OrderedDict(list(extras.items())[:40])
-            pid += 1
-            models = "|".join(m[0] for m in members[:12])
-            out.append("P\t%s_%d\t%s\t%s\t%d" % (category.lower(), pid, brand, models, len(members)))
+            # Stable id: the same remote keeps its id when the database is rebuilt.
+            digest = hashlib.sha1((category + "|" + brand + "|" + p["stem"]).encode("utf-8")).hexdigest()[:8]
+            pid = "%s_%s" % (category.lower(), digest)
+            out.append("P\t%s\t%s\t%s\t%d" % (pid, brand, "|".join(p["models"][:12]), len(p["models"])))
             for k, v in cmds.items():
                 out.append("C\t%s\t%s" % (k, v))
             for k, v in extras.items():
                 out.append("X\t%s\t%s" % (k, v))
+    nprofiles = sum(1 for l in out if l.startswith("P\t"))
+    pid = nprofiles
     return "\n".join(out) + "\n", len(brands), pid
 
 

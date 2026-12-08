@@ -92,9 +92,9 @@ class ProfileRepository(
         }
 
     companion object {
-        /** Bundled profile ids look like "tv_12": the prefix names the category file. */
+        /** Bundled profile ids look like "tv_box_3fa9c1d2": everything before the last underscore names the category file. */
         fun categoryOfId(id: String): DeviceCategory? {
-            val prefix = id.substringBefore('_', "")
+            val prefix = id.substringBeforeLast('_', "")
             return DeviceCategory.values().firstOrNull { it.dbId.equals(prefix, true) }
         }
     }

@@ -26,6 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -49,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.remote.domain.ButtonId
@@ -124,27 +129,42 @@ private fun titleFor(step: WizardStep) = when (step) {
 @Composable
 private fun CategoryStep(onPick: (DeviceCategory) -> Unit) {
     val cats = DeviceCategory.values().toList()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(cats.chunked(3)) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { cat ->
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .height(118.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(NexusColors.Key)
-                            .clickable { onPick(cat) }
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        CategoryIcon(cat, Modifier.size(48.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Text(cat.label, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+    Column {
+        Text("What do you want to control?", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "${cats.size} device types. Pick the closest one; if yours is not listed, choose Other or build a custom remote.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f, fill = false)) {
+            items(cats.chunked(2)) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { cat ->
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(NexusColors.Key)
+                                .clickable { onPick(cat) }
+                                .padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            CategoryIcon(cat, Modifier.size(68.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(cat.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, textAlign = TextAlign.Center)
+                            Text(
+                                cat.hint,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
+                    repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -324,6 +344,27 @@ private fun TestStep(ui: WizardUiState, vm: WizardViewModel) {
                     RemoteKey(ButtonId.VOL_UP, label = "VOL+", width = 62.dp)
                     RemoteKey(ButtonId.VOL_DOWN, label = "VOL-", width = 62.dp)
                     RemoteKey(ButtonId.MUTE, label = "MUTE", width = 62.dp)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    RemoteKey(ButtonId.LEFT, icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft, width = 56.dp)
+                    RemoteKey(ButtonId.UP, icon = Icons.Filled.KeyboardArrowUp, width = 56.dp)
+                    RemoteKey(ButtonId.DOWN, icon = Icons.Filled.KeyboardArrowDown, width = 56.dp)
+                    RemoteKey(ButtonId.RIGHT, icon = Icons.AutoMirrored.Filled.KeyboardArrowRight, width = 56.dp)
+                    RemoteKey(ButtonId.OK, label = "OK", width = 56.dp)
+                }
+            }
+            if (ui.variants.size > 1) {
+                OutlinedButton(
+                    onClick = vm::nextVariant,
+                    enabled = ui.hasMoreVariants,
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    Text(
+                        if (ui.hasMoreVariants) "Arrows or other keys do nothing? Try another key set (${ui.variantIndex + 1}/${ui.variants.size})"
+                        else "No more key sets with this power code (${ui.variants.size}/${ui.variants.size})",
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
