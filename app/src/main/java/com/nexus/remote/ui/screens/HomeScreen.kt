@@ -64,7 +64,8 @@ fun HomeScreen(
     onOpenRemote: (Long) -> Unit,
     onAddRemote: (DeviceCategory?) -> Unit,
     onOpenSettings: () -> Unit,
-    onCustom: () -> Unit = {}
+    onCustom: () -> Unit = {},
+    onDiscover: () -> Unit = {}
 ) {
     val ui by vm.ui.collectAsState()
     LaunchedEffect(Unit) { vm.refreshHardware() }
@@ -98,6 +99,11 @@ fun HomeScreen(
         }
         item { IrStatusChip(ui.hardware, onClick = { vm.refreshHardware() }) }
         item { AddRemoteButton { onAddRemote(null) } }
+        item {
+            androidx.compose.material3.OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Discover my device (quick scan)", fontWeight = FontWeight.Bold)
+            }
+        }
         item {
             OutlinedTextField(
                 value = ui.query,

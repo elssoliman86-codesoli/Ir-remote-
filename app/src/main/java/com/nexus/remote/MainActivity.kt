@@ -32,12 +32,14 @@ import com.nexus.remote.ui.components.Haptics
 import com.nexus.remote.ui.components.LocalUiPrefs
 import com.nexus.remote.ui.components.UiPrefs
 import com.nexus.remote.ui.screens.CustomRemoteScreen
+import com.nexus.remote.ui.screens.DiscoverScreen
 import com.nexus.remote.ui.screens.HomeScreen
 import com.nexus.remote.ui.screens.RemoteScreen
 import com.nexus.remote.ui.screens.SettingsScreen
 import com.nexus.remote.ui.screens.WizardScreen
 import com.nexus.remote.ui.theme.NexusTheme
 import com.nexus.remote.ui.viewmodel.CustomRemoteViewModel
+import com.nexus.remote.ui.viewmodel.DiscoverViewModel
 import com.nexus.remote.ui.viewmodel.HomeViewModel
 import com.nexus.remote.ui.viewmodel.RemoteViewModel
 import com.nexus.remote.ui.viewmodel.SettingsViewModel
@@ -81,7 +83,16 @@ class MainActivity : ComponentActivity() {
                                 onOpenRemote = { nav.navigate("remote/$it") },
                                 onAddRemote = { cat -> nav.navigate("wizard?category=${cat?.dbId.orEmpty()}") },
                                 onOpenSettings = { nav.navigate("settings") },
-                                onCustom = { nav.navigate("custom") }
+                                onCustom = { nav.navigate("custom") },
+                                onDiscover = { nav.navigate("discover") }
+                            )
+                        }
+                        composable("discover") {
+                            val vm: DiscoverViewModel = viewModel(factory = DiscoverViewModel.Factory(container))
+                            DiscoverScreen(
+                                vm = vm,
+                                onClose = { nav.popBackStack() },
+                                onSaved = { id -> nav.navigate("remote/$id") { popUpTo("home") } }
                             )
                         }
                         composable(

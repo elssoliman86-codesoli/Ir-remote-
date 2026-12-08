@@ -24,6 +24,7 @@ Build the APKs with the GitHub Actions workflow (artifact `nexus-remote-apks`: d
 - Custom remotes: create or edit a remote from codes you already know (hex for NEC / NEC extended / NEC42 / Samsung / Sony SIRC / RC5 / RC5X / RC6 / Kaseikyo / RCA / Pioneer, or raw timings). Each row has a Test button that sends through the real emitter; rows can be reordered and deleted.
 - Customisation: rename, theme colour, button size, Full / Compact layout, favourites, multiple remotes, delete, haptics toggle, keep-screen-on.
 - Wrong arrows? The wizard test has arrow keys and a "try another key set" button, and every remote has a swap button (top bar) that lists other code families, those with the same power code first.
+- Discover my device: a quick scan with three big buttons (Volume +, This is my device, Next). It sends one real key from one code family at a time.
 - Import a Flipper-IRDB `.ir` file in the wizard.
 - Air conditioners: state-based handling (see below).
 
